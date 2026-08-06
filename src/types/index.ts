@@ -19,13 +19,13 @@ export interface LogcatEntry {
 }
 
 export interface RecordingOptions {
-  recordDeviceAudio: boolean;
   recordLaptopMic: boolean;
   autoExportLogcat: boolean;
 }
 
 export interface RecordingResult {
   success: boolean;
+  folderPath?: string;
   videoPath?: string;
   logcatPath?: string;
   error?: string;

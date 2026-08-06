@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { Search, Trash2, Download, Pause, Play, Filter } from 'lucide-react';
-
+import { LogcatEntry } from '../../types';
 
 interface LogcatViewerProps {
   logs: string[];
@@ -13,8 +13,8 @@ export const LogcatViewer: React.FC<LogcatViewerProps> = ({ logs, onClearLogs })
   const [autoScroll, setAutoScroll] = useState(true);
   const logContainerRef = useRef<HTMLDivElement>(null);
 
-  // Parse raw logcat lines
-  const parsedLogs = useMemo(() => {
+  // Fast single-pass parsing of logcat lines
+  const parsedLogs = useMemo<LogcatEntry[]>(() => {
     return logs.map((line, idx) => {
       // Threadtime format: 08-06 17:50:00.123 1234 5678 D Tag: Message
       const match = line.match(/^(\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\.\d+)\s+(\d+)\s+(\d+)\s+([VDIWEF])\s+([^:]+):\s+(.*)$/);
@@ -22,6 +22,7 @@ export const LogcatViewer: React.FC<LogcatViewerProps> = ({ logs, onClearLogs })
         return {
           id: idx,
           date: match[1],
+          time: match[1],
           pid: match[2],
           tid: match[3],
           level: match[4] as 'V' | 'D' | 'I' | 'W' | 'E' | 'F',
@@ -33,6 +34,7 @@ export const LogcatViewer: React.FC<LogcatViewerProps> = ({ logs, onClearLogs })
       return {
         id: idx,
         date: '',
+        time: '',
         pid: '',
         tid: '',
         level: 'I' as const,
@@ -45,12 +47,15 @@ export const LogcatViewer: React.FC<LogcatViewerProps> = ({ logs, onClearLogs })
 
   // Filter logs by level & search query
   const filteredLogs = useMemo(() => {
+    if (selectedLevel === 'ALL' && !filterText.trim()) {
+      return parsedLogs;
+    }
+    const query = filterText.toLowerCase().trim();
     return parsedLogs.filter((item) => {
       if (selectedLevel !== 'ALL' && item.level !== selectedLevel) {
         return false;
       }
-      if (filterText.trim()) {
-        const query = filterText.toLowerCase();
+      if (query) {
         return (
           item.message.toLowerCase().includes(query) ||
           item.tag.toLowerCase().includes(query) ||
@@ -61,7 +66,7 @@ export const LogcatViewer: React.FC<LogcatViewerProps> = ({ logs, onClearLogs })
     });
   }, [parsedLogs, filterText, selectedLevel]);
 
-  // Auto scroll to bottom
+  // Smooth auto scroll to bottom
   useEffect(() => {
     if (autoScroll && logContainerRef.current) {
       logContainerRef.current.scrollTop = logContainerRef.current.scrollHeight;

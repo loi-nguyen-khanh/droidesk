@@ -4,6 +4,9 @@ import { AdbDevice, RecordingOptions, RecordingResult } from '../types';
 export const electronAPI = {
   getDevices: (): Promise<AdbDevice[]> => ipcRenderer.invoke('get-devices'),
   connectWifi: (ipPort: string): Promise<{ success: boolean; message: string }> => ipcRenderer.invoke('connect-wifi', ipPort),
+  checkMicPermission: (): Promise<{ status: string; granted: boolean }> => ipcRenderer.invoke('check-mic-permission'),
+  openMacMicSettings: () => ipcRenderer.send('open-mac-mic-settings'),
+
   sendTap: (deviceId: string, x: number, y: number) => ipcRenderer.send('send-tap', { deviceId, x, y }),
   sendSwipe: (deviceId: string, x1: number, y1: number, x2: number, y2: number, duration?: number) => ipcRenderer.send('send-swipe', { deviceId, x1, y1, x2, y2, duration }),
   sendKey: (deviceId: string, keycode: string) => ipcRenderer.send('send-key', { deviceId, keycode }),

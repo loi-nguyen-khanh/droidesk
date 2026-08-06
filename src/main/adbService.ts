@@ -11,17 +11,23 @@ export class AdbService {
   private logcatProcess: ChildProcess | null = null;
   private screenStreamProcess: ChildProcess | null = null;
   private ffmpegStreamProcess: ChildProcess | null = null;
+
+  private recordStreamProcess: ChildProcess | null = null;
   private ffmpegRecordProcess: ChildProcess | null = null;
-  private screenRecordDeviceProcess: ChildProcess | null = null;
-  
+  private audioRecordProcess: ChildProcess | null = null;
+
   private currentDeviceId: string | null = null;
+  private currentWindow: BrowserWindow | null = null;
   private recordingLogcatBuffer: string[] = [];
   private isRecordingActive: boolean = false;
   private recordingOptions: RecordingOptions = {
-    recordDeviceAudio: false,
     recordLaptopMic: false,
     autoExportLogcat: true
   };
+  private currentSessionFolderPath: string | null = null;
+
+  private lastFrameSentTime: number = 0;
+  private minFrameIntervalMs: number = 33; // ~30 FPS max
 
   constructor() {
     this.detectPaths();
@@ -119,13 +125,18 @@ export class AdbService {
   }
 
   /**
-   * Ultra Low-Latency High-FPS H.264 Streamer using ADB + FFmpeg MJPEG
+   * Stream Screen with H.264 + FFmpeg MJPEG
    */
   public startScreenStream(deviceId: string, window: BrowserWindow) {
+    if (this.screenStreamProcess && this.currentDeviceId === deviceId) {
+      return; // Keep ongoing live stream active
+    }
+
     this.stopScreenStream();
     this.currentDeviceId = deviceId;
+    this.currentWindow = window;
+    this.lastFrameSentTime = 0;
 
-    // Spawn ADB screenrecord producing raw H.264 stream to stdout
     this.screenStreamProcess = spawn(this.adbPath, [
       '-s', deviceId,
       'exec-out',
@@ -135,17 +146,20 @@ export class AdbService {
       '-'
     ]);
 
-    // Spawn FFmpeg to convert H.264 stream into MJPEG image frames
     this.ffmpegStreamProcess = spawn(this.ffmpegPath, [
       '-i', 'pipe:0',
-      '-vf', 'scale=720:-1', // scale for fast rendering
+      '-vf', 'scale=720:-1',
       '-f', 'image2pipe',
       '-vcodec', 'mjpeg',
       '-q:v', '5',
       'pipe:1'
     ]);
 
-    // Pipe ADB stdout to FFmpeg stdin
+    this.screenStreamProcess.on('error', () => {});
+    this.screenStreamProcess.stdout?.on('error', () => {});
+    this.ffmpegStreamProcess.on('error', () => {});
+    this.ffmpegStreamProcess.stdin?.on('error', () => {});
+
     if (this.screenStreamProcess.stdout && this.ffmpegStreamProcess.stdin) {
       this.screenStreamProcess.stdout.pipe(this.ffmpegStreamProcess.stdin);
     }
@@ -155,7 +169,11 @@ export class AdbService {
     this.ffmpegStreamProcess.stdout?.on('data', (chunk: Buffer) => {
       imageBuffer = Buffer.concat([imageBuffer, chunk]);
 
-      // Parse JPEG frames bounded by 0xFF 0xD8 (SOI) and 0xFF 0xD9 (EOI)
+      if (imageBuffer.length > 5 * 1024 * 1024) {
+        imageBuffer = Buffer.alloc(0);
+        return;
+      }
+
       let soi = imageBuffer.indexOf(Buffer.from([0xff, 0xd8]));
       let eoi = imageBuffer.indexOf(Buffer.from([0xff, 0xd9]));
 
@@ -163,36 +181,34 @@ export class AdbService {
         const jpegFrame = imageBuffer.subarray(soi, eoi + 2);
         imageBuffer = imageBuffer.subarray(eoi + 2);
 
-        const base64Image = `data:image/jpeg;base64,${jpegFrame.toString('base64')}`;
-        try {
-          if (window && !window.isDestroyed() && !window.webContents.isDestroyed()) {
-            window.webContents.send('screen-frame', base64Image);
+        const now = Date.now();
+        if (now - this.lastFrameSentTime >= this.minFrameIntervalMs) {
+          this.lastFrameSentTime = now;
+          const base64Image = `data:image/jpeg;base64,${jpegFrame.toString('base64')}`;
+          try {
+            if (window && !window.isDestroyed() && !window.webContents.isDestroyed()) {
+              window.webContents.send('screen-frame', base64Image);
+            }
+          } catch (err) {
+            // Ignore
           }
-        } catch (err) {
-          // Ignore disposed frame errors during reload or window close
         }
 
         soi = imageBuffer.indexOf(Buffer.from([0xff, 0xd8]));
         eoi = imageBuffer.indexOf(Buffer.from([0xff, 0xd9]));
       }
-
-    });
-
-    this.screenStreamProcess.on('error', (err) => {
-      console.error('Screen stream process error:', err);
-    });
-
-    this.ffmpegStreamProcess.on('error', (err) => {
-      console.error('FFmpeg stream process error:', err);
     });
   }
 
   public stopScreenStream() {
     if (this.screenStreamProcess) {
+      this.screenStreamProcess.stdout?.unpipe();
+      this.screenStreamProcess.stdout?.destroy();
       this.screenStreamProcess.kill('SIGKILL');
       this.screenStreamProcess = null;
     }
     if (this.ffmpegStreamProcess) {
+      this.ffmpegStreamProcess.stdin?.destroy();
       this.ffmpegStreamProcess.kill('SIGKILL');
       this.ffmpegStreamProcess = null;
     }
@@ -200,17 +216,17 @@ export class AdbService {
 
   public startLogcat(deviceId: string, window: BrowserWindow) {
     this.stopLogcat();
-
-    // Clear previous logcat
     exec(`"${this.adbPath}" -s ${deviceId} logcat -c`);
 
     this.logcatProcess = spawn(this.adbPath, ['-s', deviceId, 'logcat', '-v', 'threadtime']);
+    this.logcatProcess.on('error', () => {});
+    this.logcatProcess.stdout?.on('error', () => {});
 
     let buffer = '';
     this.logcatProcess.stdout?.on('data', (data: Buffer) => {
       buffer += data.toString('utf-8');
       const lines = buffer.split('\n');
-      buffer = lines.pop() || ''; // Keep unfinished line in buffer
+      buffer = lines.pop() || '';
 
       if (lines.length > 0) {
         if (this.isRecordingActive) {
@@ -221,10 +237,9 @@ export class AdbService {
             window.webContents.send('logcat-data', lines);
           }
         } catch (err) {
-          // Ignore disposed frame errors during reload or window close
+          // Ignore
         }
       }
-
     });
 
     this.logcatProcess.on('close', () => {
@@ -240,7 +255,7 @@ export class AdbService {
   }
 
   public async startRecording(deviceId: string, options: RecordingOptions): Promise<{ success: boolean; message: string }> {
-    if (this.ffmpegRecordProcess || this.screenRecordDeviceProcess) {
+    if (this.ffmpegRecordProcess || this.recordStreamProcess) {
       return { success: false, message: 'Recording is already running' };
     }
 
@@ -248,37 +263,18 @@ export class AdbService {
     this.isRecordingActive = true;
     this.recordingLogcatBuffer = [];
 
-    // Fallback device screenrecord if audio is not requested
-    if (!options.recordLaptopMic && !options.recordDeviceAudio) {
-      return new Promise((resolve) => {
-        this.screenRecordDeviceProcess = spawn(this.adbPath, [
-          '-s', deviceId,
-          'shell',
-          'screenrecord',
-          '--bit-rate', '6000000',
-          '/sdcard/support_rec.mp4'
-        ]);
+    // Create a dedicated folder in ~/Downloads for this recording session
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const folderName = `Android_Record_${timestamp}`;
+    const downloadsDir = path.join(os.homedir(), 'Downloads');
+    this.currentSessionFolderPath = path.join(downloadsDir, folderName);
+    fs.mkdirSync(this.currentSessionFolderPath, { recursive: true });
 
-        this.screenRecordDeviceProcess.on('error', (err) => {
-          this.screenRecordDeviceProcess = null;
-          this.isRecordingActive = false;
-          resolve({ success: false, message: err.message });
-        });
+    const rawVideoPath = path.join(this.currentSessionFolderPath, 'raw_video.mp4');
 
-        setTimeout(() => {
-          resolve({ success: true, message: 'Recording started (Video only)' });
-        }, 500);
-      });
-    }
-
-    // Audio-enabled recording using FFmpeg on Mac
     return new Promise((resolve) => {
-      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-      const downloadsDir = path.join(os.homedir(), 'Downloads');
-      const tempVideoPath = path.join(downloadsDir, `android_record_${timestamp}.mp4`);
-
-      // ADB H.264 stream
-      this.screenStreamProcess = spawn(this.adbPath, [
+      // 1. Record H.264 stream with 30 FPS wallclock timestamps to fix 2x playback speed
+      this.recordStreamProcess = spawn(this.adbPath, [
         '-s', deviceId,
         'exec-out',
         'screenrecord',
@@ -287,91 +283,137 @@ export class AdbService {
         '-'
       ]);
 
-      const ffmpegArgs: string[] = ['-i', 'pipe:0'];
-
-      // Add Mac Laptop Microphone input if requested
-      if (options.recordLaptopMic) {
-        ffmpegArgs.push('-f', 'avfoundation', '-i', ':default');
-      }
-
-      ffmpegArgs.push(
+      this.ffmpegRecordProcess = spawn(this.ffmpegPath, [
+        '-use_wallclock_as_timestamps', '1',
+        '-r', '30',
+        '-i', 'pipe:0',
         '-c:v', 'copy',
-        '-c:a', 'aac',
-        '-b:a', '128k',
         '-y',
-        tempVideoPath
-      );
+        rawVideoPath
+      ]);
 
-      this.ffmpegRecordProcess = spawn(this.ffmpegPath, ffmpegArgs);
-      if (this.screenStreamProcess.stdout && this.ffmpegRecordProcess.stdin) {
-        this.screenStreamProcess.stdout.pipe(this.ffmpegRecordProcess.stdin);
+      this.recordStreamProcess.on('error', () => {});
+      this.recordStreamProcess.stdout?.on('error', () => {});
+      this.ffmpegRecordProcess.on('error', () => {});
+      this.ffmpegRecordProcess.stdin?.on('error', () => {});
+
+      if (this.recordStreamProcess.stdout && this.ffmpegRecordProcess.stdin) {
+        this.recordStreamProcess.stdout.pipe(this.ffmpegRecordProcess.stdin);
       }
 
-      this.ffmpegRecordProcess.on('error', (err) => {
-        console.error('FFmpeg record error:', err);
-      });
+      // 2. Audio recording via Mac microphone if enabled
+      if (options.recordLaptopMic) {
+        const rawAudioPath = path.join(this.currentSessionFolderPath!, 'raw_audio.aac');
+
+        this.audioRecordProcess = spawn(this.ffmpegPath, [
+          '-f', 'avfoundation',
+          '-i', ':1',
+          '-ar', '44100',
+          '-ac', '2',
+          '-c:a', 'aac',
+          '-b:a', '128k',
+          '-y',
+          rawAudioPath
+        ]);
+
+        this.audioRecordProcess.on('error', (err) => {
+          console.error('Audio recorder process error:', err);
+          this.audioRecordProcess = null;
+        });
+      }
 
       setTimeout(() => {
-        resolve({ success: true, message: 'Recording started with Audio' });
+        resolve({ success: true, message: 'Recording started successfully' });
       }, 500);
     });
   }
 
-  public async stopRecording(deviceId: string, saveDir?: string): Promise<RecordingResult> {
+  public async stopRecording(deviceId: string): Promise<RecordingResult> {
     this.isRecordingActive = false;
-    const targetDir = saveDir || path.join(os.homedir(), 'Downloads');
-    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const baseFilename = `android_record_${timestamp}`;
-    const localVideoPath = path.join(targetDir, `${baseFilename}.mp4`);
-    const localLogcatPath = path.join(targetDir, `${baseFilename}.log`);
+    const sessionFolder = this.currentSessionFolderPath || path.join(os.homedir(), 'Downloads');
+    const rawVideoPath = path.join(sessionFolder, 'raw_video.mp4');
+    const rawAudioPath = path.join(sessionFolder, 'raw_audio.aac');
+    const finalVideoPath = path.join(sessionFolder, 'video.mp4');
+    const finalLogcatPath = path.join(sessionFolder, 'logcat.log');
 
     return new Promise((resolve) => {
-      if (this.screenRecordDeviceProcess) {
-        // Device-only recording stop & pull
-        exec(`"${this.adbPath}" -s ${deviceId} shell pkill -2 screenrecord`, () => {
-          setTimeout(() => {
-            if (this.screenRecordDeviceProcess) {
-              this.screenRecordDeviceProcess.kill('SIGTERM');
-              this.screenRecordDeviceProcess = null;
-            }
+      // 1. Stop video recording processes cleanly without touching live screen mirror stream
+      if (this.recordStreamProcess) {
+        this.recordStreamProcess.stdout?.unpipe();
+        this.recordStreamProcess.kill('SIGKILL');
+        this.recordStreamProcess = null;
+      }
 
-            exec(`"${this.adbPath}" -s ${deviceId} pull /sdcard/support_rec.mp4 "${localVideoPath}"`, (err) => {
-              exec(`"${this.adbPath}" -s ${deviceId} shell rm -f /sdcard/support_rec.mp4`);
+      if (this.ffmpegRecordProcess) {
+        try {
+          this.ffmpegRecordProcess.stdin?.end();
+          this.ffmpegRecordProcess.kill('SIGINT');
+        } catch (e) {
+          // Ignore
+        }
+        this.ffmpegRecordProcess = null;
+      }
 
-              if (err) {
-                return resolve({ success: false, error: `Failed to pull video: ${err.message}` });
-              }
+      // 2. Stop audio recording process
+      if (this.audioRecordProcess) {
+        try {
+          this.audioRecordProcess.stdin?.end();
+          this.audioRecordProcess.kill('SIGINT');
+        } catch (e) {
+          // Ignore
+        }
+        this.audioRecordProcess = null;
+      }
 
-              let exportedLogPath: string | undefined;
-              if (this.recordingOptions.autoExportLogcat && this.recordingLogcatBuffer.length > 0) {
-                fs.writeFileSync(localLogcatPath, this.recordingLogcatBuffer.join('\n'), 'utf-8');
-                exportedLogPath = localLogcatPath;
-              }
+      // 3. Process output files
+      setTimeout(() => {
+        const hasRawVideo = fs.existsSync(rawVideoPath) && fs.statSync(rawVideoPath).size > 0;
+        const hasRawAudio = fs.existsSync(rawAudioPath) && fs.statSync(rawAudioPath).size > 100;
 
-              resolve({ success: true, videoPath: localVideoPath, logcatPath: exportedLogPath });
-            });
-          }, 1000);
-        });
-      } else if (this.ffmpegRecordProcess) {
-        // FFmpeg audio-video recording stop
-        this.ffmpegRecordProcess.kill('SIGINT');
-        setTimeout(() => {
-          if (this.ffmpegRecordProcess) {
-            this.ffmpegRecordProcess.kill('SIGKILL');
-            this.ffmpegRecordProcess = null;
-          }
-
+        const finishRecording = () => {
+          // Export Logcat if requested
           let exportedLogPath: string | undefined;
           if (this.recordingOptions.autoExportLogcat && this.recordingLogcatBuffer.length > 0) {
-            fs.writeFileSync(localLogcatPath, this.recordingLogcatBuffer.join('\n'), 'utf-8');
-            exportedLogPath = localLogcatPath;
+            try {
+              fs.writeFileSync(finalLogcatPath, this.recordingLogcatBuffer.join('\n'), 'utf-8');
+              exportedLogPath = finalLogcatPath;
+            } catch (e) {
+              console.error('Failed to write logcat file:', e);
+            }
           }
 
-          resolve({ success: true, videoPath: localVideoPath, logcatPath: exportedLogPath });
-        }, 1200);
-      } else {
-        resolve({ success: false, error: 'No active recording process found' });
-      }
+          const videoExists = fs.existsSync(finalVideoPath);
+          resolve({
+            success: videoExists || hasRawVideo,
+            folderPath: sessionFolder,
+            videoPath: videoExists ? finalVideoPath : (hasRawVideo ? rawVideoPath : undefined),
+            logcatPath: exportedLogPath
+          });
+        };
+
+        if (hasRawVideo && hasRawAudio) {
+          // Merge video + audio using FFmpeg with 1.0x wallclock sync
+          exec(
+            `"${this.ffmpegPath}" -i "${rawVideoPath}" -i "${rawAudioPath}" -c:v copy -c:a aac -shortest -y "${finalVideoPath}"`,
+            () => {
+              try {
+                if (fs.existsSync(rawVideoPath)) fs.unlinkSync(rawVideoPath);
+                if (fs.existsSync(rawAudioPath)) fs.unlinkSync(rawAudioPath);
+              } catch (e) {}
+              finishRecording();
+            }
+          );
+        } else if (hasRawVideo) {
+          try {
+            fs.renameSync(rawVideoPath, finalVideoPath);
+          } catch (e) {
+            console.error('Failed to rename raw video:', e);
+          }
+          finishRecording();
+        } else {
+          finishRecording();
+        }
+      }, 1000);
     });
   }
 }

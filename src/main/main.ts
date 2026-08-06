@@ -1,10 +1,28 @@
-import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, shell, systemPreferences } from 'electron';
 import path from 'path';
+import fs from 'fs';
 import { AdbService } from './adbService';
 import { RecordingOptions } from '../types';
 
 let mainWindow: BrowserWindow | null = null;
 const adbService = new AdbService();
+
+async function checkMacPermissions(): Promise<{ status: string; granted: boolean }> {
+  if (process.platform === 'darwin') {
+    try {
+      const status = systemPreferences.getMediaAccessStatus('microphone');
+      if (status === 'not-determined') {
+        const granted = await systemPreferences.askForMediaAccess('microphone');
+        return { status: granted ? 'granted' : 'denied', granted };
+      }
+      return { status, granted: status === 'granted' };
+    } catch (e) {
+      console.error('Failed to request mac mic permission:', e);
+      return { status: 'error', granted: false };
+    }
+  }
+  return { status: 'granted', granted: true };
+}
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -34,7 +52,8 @@ function createWindow() {
   });
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  await checkMacPermissions();
   createWindow();
 
   app.on('activate', () => {
@@ -53,6 +72,16 @@ ipcMain.handle('get-devices', async () => {
 
 ipcMain.handle('connect-wifi', async (_, ipPort: string) => {
   return await adbService.connectWifiDevice(ipPort);
+});
+
+ipcMain.handle('check-mic-permission', async () => {
+  return await checkMacPermissions();
+});
+
+ipcMain.on('open-mac-mic-settings', () => {
+  if (process.platform === 'darwin') {
+    shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone');
+  }
 });
 
 ipcMain.on('send-tap', (_, { deviceId, x, y }) => {
@@ -92,13 +121,26 @@ ipcMain.on('stop-logcat', () => {
 });
 
 ipcMain.handle('start-recording', async (_, { deviceId, options }: { deviceId: string; options: RecordingOptions }) => {
+  await checkMacPermissions();
   return await adbService.startRecording(deviceId, options);
 });
 
-ipcMain.handle('stop-recording', async (_, { deviceId, saveDir }: { deviceId: string; saveDir?: string }) => {
-  return await adbService.stopRecording(deviceId, saveDir);
+ipcMain.handle('stop-recording', async (_, { deviceId }: { deviceId: string }) => {
+  return await adbService.stopRecording(deviceId);
 });
 
-ipcMain.on('open-file-in-finder', (_, filePath: string) => {
-  shell.showItemInFolder(filePath);
+ipcMain.on('open-file-in-finder', (_, targetPath: string) => {
+  if (fs.existsSync(targetPath)) {
+    const stat = fs.statSync(targetPath);
+    if (stat.isDirectory()) {
+      shell.openPath(targetPath);
+    } else {
+      shell.showItemInFolder(targetPath);
+    }
+  } else {
+    const dir = path.dirname(targetPath);
+    if (fs.existsSync(dir)) {
+      shell.openPath(dir);
+    }
+  }
 });

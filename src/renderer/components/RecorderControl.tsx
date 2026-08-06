@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Video, Square, Folder, CheckCircle, AlertTriangle, Mic, Volume2, FileText, Settings2 } from 'lucide-react';
+import { Video, Square, Folder, CheckCircle, AlertTriangle, Mic, FileText, Settings2, ShieldCheck, ShieldAlert, ExternalLink } from 'lucide-react';
 import { AdbDevice, RecordingOptions, RecordingResult } from '../../types';
 
 interface RecorderControlProps {
@@ -12,13 +12,37 @@ export const RecorderControl: React.FC<RecorderControlProps> = ({ device }) => {
   const [lastResult, setLastResult] = useState<RecordingResult | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [micGranted, setMicGranted] = useState<boolean | null>(null);
 
   // Recording options state
   const [options, setOptions] = useState<RecordingOptions>({
-    recordDeviceAudio: true,
     recordLaptopMic: false,
     autoExportLogcat: true
   });
+
+  // Check Mac Mic permission status
+  const handleCheckPermission = async () => {
+    try {
+      const res = await window.electronAPI.checkMicPermission();
+      setMicGranted(res.granted);
+      return res;
+    } catch (e) {
+      setMicGranted(false);
+      return { status: 'error', granted: false };
+    }
+  };
+
+  const handleRequestMicAccess = async () => {
+    const res = await handleCheckPermission();
+    if (!res.granted) {
+      // If system dialog won't show or is denied, open macOS System Settings directly
+      window.electronAPI.openMacMicSettings();
+    }
+  };
+
+  useEffect(() => {
+    handleCheckPermission();
+  }, []);
 
   // Timer counter when recording
   useEffect(() => {
@@ -42,6 +66,10 @@ export const RecorderControl: React.FC<RecorderControlProps> = ({ device }) => {
       setLoading(true);
       setErrorMsg(null);
       setLastResult(null);
+
+      if (options.recordLaptopMic) {
+        await handleCheckPermission();
+      }
 
       const res = await window.electronAPI.startRecording(device.id, options);
       setLoading(false);
@@ -129,30 +157,45 @@ export const RecorderControl: React.FC<RecorderControlProps> = ({ device }) => {
             Options:
           </span>
 
-          <label className="flex items-center gap-1.5 cursor-pointer hover:text-gray-100">
-            <input
-              type="checkbox"
-              checked={options.recordDeviceAudio}
-              disabled={isRecording}
-              onChange={(e) => setOptions({ ...options, recordDeviceAudio: e.target.checked })}
-              className="accent-blue-500 rounded cursor-pointer"
-            />
-            <Volume2 className="w-3.5 h-3.5 text-blue-400" />
-            <span>Device Audio</span>
-          </label>
+          {/* Laptop Mic Option */}
+          <div className="flex items-center gap-2">
+            <label className="flex items-center gap-1.5 cursor-pointer hover:text-gray-100">
+              <input
+                type="checkbox"
+                checked={options.recordLaptopMic}
+                disabled={isRecording}
+                onChange={async (e) => {
+                  const val = e.target.checked;
+                  setOptions({ ...options, recordLaptopMic: val });
+                  if (val) await handleRequestMicAccess();
+                }}
+                className="accent-blue-500 rounded cursor-pointer"
+              />
+              <Mic className="w-3.5 h-3.5 text-purple-400" />
+              <span>Laptop Mic (Mac)</span>
+            </label>
 
-          <label className="flex items-center gap-1.5 cursor-pointer hover:text-gray-100">
-            <input
-              type="checkbox"
-              checked={options.recordLaptopMic}
-              disabled={isRecording}
-              onChange={(e) => setOptions({ ...options, recordLaptopMic: e.target.checked })}
-              className="accent-blue-500 rounded cursor-pointer"
-            />
-            <Mic className="w-3.5 h-3.5 text-purple-400" />
-            <span>Laptop Mic (Mac)</span>
-          </label>
+            {options.recordLaptopMic && (
+              micGranted ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-emerald-950/60 text-emerald-400 border border-emerald-800">
+                  <ShieldCheck className="w-3 h-3" />
+                  Mic Granted
+                </span>
+              ) : (
+                <button
+                  onClick={handleRequestMicAccess}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-amber-950/60 text-amber-400 border border-amber-800 hover:bg-amber-900/60 cursor-pointer"
+                  title="Click to open macOS System Settings Privacy & Security > Microphone"
+                >
+                  <ShieldAlert className="w-3 h-3" />
+                  <span>Open System Settings</span>
+                  <ExternalLink className="w-2.5 h-2.5 ml-0.5" />
+                </button>
+              )
+            )}
+          </div>
 
+          {/* Export Logcat Option */}
           <label className="flex items-center gap-1.5 cursor-pointer hover:text-gray-100">
             <input
               type="checkbox"
@@ -166,19 +209,19 @@ export const RecorderControl: React.FC<RecorderControlProps> = ({ device }) => {
           </label>
         </div>
 
-        {/* Saved Files Result Banner */}
-        {lastResult && lastResult.videoPath && (
+        {/* Saved Session Folder Result Banner */}
+        {lastResult && (lastResult.folderPath || lastResult.videoPath) && (
           <div className="flex items-center gap-3 bg-emerald-950/40 border border-emerald-800 px-3 py-1 rounded-lg">
             <div className="flex items-center gap-1.5 text-emerald-300">
               <CheckCircle className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Saved MP4 {lastResult.logcatPath ? '& LOG' : ''}</span>
+              <span>Saved to Session Folder</span>
             </div>
 
             <button
-              onClick={() => window.electronAPI.openFileInFinder(lastResult.videoPath!)}
-              className="text-emerald-400 hover:text-emerald-300 underline text-[11px] flex items-center gap-1 font-medium"
+              onClick={() => window.electronAPI.openFileInFinder(lastResult.folderPath || lastResult.videoPath!)}
+              className="text-emerald-400 hover:text-emerald-300 underline text-[11px] flex items-center gap-1 font-medium cursor-pointer"
             >
-              <Folder className="w-3 h-3" />
+              <Folder className="w-3.5 h-3.5" />
               Show in Finder
             </button>
           </div>

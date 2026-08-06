@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { HeaderBar } from './components/HeaderBar';
 import { ScreenMirror } from './components/ScreenMirror';
 import { LogcatViewer } from './components/LogcatViewer';
@@ -10,23 +10,23 @@ export const App: React.FC = () => {
   const [selectedDevice, setSelectedDevice] = useState<AdbDevice | null>(null);
   const [frameUrl, setFrameUrl] = useState<string | null>(null);
   const [logs, setLogs] = useState<string[]>([]);
+  const incomingLogsBufferRef = useRef<string[]>([]);
 
-  // Fetch devices from ADB
+  // Fetch devices from ADB with reference stabilization
   const refreshDevices = useCallback(async () => {
     try {
       const list = await window.electronAPI.getDevices();
       setDevices(list);
-      
-      // Auto select first device if none selected
-      if (!selectedDevice && list.length > 0) {
-        setSelectedDevice(list[0]);
-      } else if (selectedDevice && !list.find((d) => d.id === selectedDevice.id)) {
-        setSelectedDevice(list.length > 0 ? list[0] : null);
-      }
+
+      setSelectedDevice((prev) => {
+        if (!prev) return list.length > 0 ? list[0] : null;
+        const exists = list.find((d) => d.id === prev.id);
+        return exists ? prev : (list.length > 0 ? list[0] : null);
+      });
     } catch (e) {
       console.error('Failed to get ADB devices:', e);
     }
-  }, [selectedDevice]);
+  }, []);
 
   // Initial load & poll devices every 4 seconds
   useEffect(() => {
@@ -35,13 +35,13 @@ export const App: React.FC = () => {
     return () => clearInterval(interval);
   }, [refreshDevices]);
 
-  // Handle device selection change
+  // Handle device selection change & high performance logcat batching
   useEffect(() => {
     setFrameUrl(null);
     setLogs([]);
+    incomingLogsBufferRef.current = [];
 
     if (selectedDevice) {
-      // Start screen stream & logcat
       window.electronAPI.startScreenStream(selectedDevice.id);
       window.electronAPI.startLogcat(selectedDevice.id);
 
@@ -49,17 +49,29 @@ export const App: React.FC = () => {
         setFrameUrl(base64);
       });
 
+      // Buffer incoming logcat lines in ref to prevent V8 GC thrashing
       const unbindLogcat = window.electronAPI.onLogcatData((lines) => {
-        setLogs((prev) => {
-          const updated = [...prev, ...lines];
-          // Keep max 3000 lines in memory for performance
-          return updated.length > 3000 ? updated.slice(updated.length - 3000) : updated;
-        });
+        incomingLogsBufferRef.current.push(...lines);
       });
+
+      // Flush logcat buffer to React state at a controlled rate (every 250ms)
+      const flushInterval = setInterval(() => {
+        if (incomingLogsBufferRef.current.length > 0) {
+          const batch = incomingLogsBufferRef.current;
+          incomingLogsBufferRef.current = [];
+
+          setLogs((prev) => {
+            const updated = [...prev, ...batch];
+            // Keep max 500 lines in UI DOM to prevent memory leaks and UI lag
+            return updated.length > 500 ? updated.slice(updated.length - 500) : updated;
+          });
+        }
+      }, 250);
 
       return () => {
         unbindFrame();
         unbindLogcat();
+        clearInterval(flushInterval);
         window.electronAPI.stopScreenStream();
         window.electronAPI.stopLogcat();
       };

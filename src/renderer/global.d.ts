@@ -5,6 +5,9 @@ declare global {
     electronAPI: {
       getDevices: () => Promise<AdbDevice[]>;
       connectWifi: (ipPort: string) => Promise<{ success: boolean; message: string }>;
+      checkMicPermission: () => Promise<{ status: string; granted: boolean }>;
+      openMacMicSettings: () => void;
+
       sendTap: (deviceId: string, x: number, y: number) => void;
       sendSwipe: (deviceId: string, x1: number, y1: number, x2: number, y2: number, duration?: number) => void;
       sendKey: (deviceId: string, keycode: string) => void;
