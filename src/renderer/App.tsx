@@ -10,6 +10,7 @@ export const App: React.FC = () => {
   const [selectedDevice, setSelectedDevice] = useState<AdbDevice | null>(null);
   const [frameUrl, setFrameUrl] = useState<string | null>(null);
   const [logs, setLogs] = useState<string[]>([]);
+  const [logcatEnabled, setLogcatEnabled] = useState(true);
   const incomingLogsBufferRef = useRef<string[]>([]);
 
   // Fetch devices from ADB with reference stabilization
@@ -35,48 +36,58 @@ export const App: React.FC = () => {
     return () => clearInterval(interval);
   }, [refreshDevices]);
 
-  // Handle device selection change & high performance logcat batching
+  // Handle device selection change — screen stream
   useEffect(() => {
     setFrameUrl(null);
-    setLogs([]);
-    incomingLogsBufferRef.current = [];
 
     if (selectedDevice) {
       window.electronAPI.startScreenStream(selectedDevice.id);
-      window.electronAPI.startLogcat(selectedDevice.id);
 
       const unbindFrame = window.electronAPI.onScreenFrame((base64) => {
         setFrameUrl(base64);
       });
 
-      // Buffer incoming logcat lines in ref to prevent V8 GC thrashing
-      const unbindLogcat = window.electronAPI.onLogcatData((lines) => {
-        incomingLogsBufferRef.current.push(...lines);
-      });
-
-      // Flush logcat buffer to React state at a controlled rate (every 250ms)
-      const flushInterval = setInterval(() => {
-        if (incomingLogsBufferRef.current.length > 0) {
-          const batch = incomingLogsBufferRef.current;
-          incomingLogsBufferRef.current = [];
-
-          setLogs((prev) => {
-            const updated = [...prev, ...batch];
-            // Keep max 500 lines in UI DOM to prevent memory leaks and UI lag
-            return updated.length > 500 ? updated.slice(updated.length - 500) : updated;
-          });
-        }
-      }, 250);
-
       return () => {
         unbindFrame();
-        unbindLogcat();
-        clearInterval(flushInterval);
         window.electronAPI.stopScreenStream();
-        window.electronAPI.stopLogcat();
       };
     }
   }, [selectedDevice]);
+
+  // Handle logcat streaming — controlled by logcatEnabled toggle
+  useEffect(() => {
+    if (!selectedDevice || !logcatEnabled) {
+      window.electronAPI.stopLogcat();
+      return;
+    }
+
+    setLogs([]);
+    incomingLogsBufferRef.current = [];
+    window.electronAPI.startLogcat(selectedDevice.id);
+
+    const unbindLogcat = window.electronAPI.onLogcatData((lines) => {
+      incomingLogsBufferRef.current.push(...lines);
+    });
+
+    // Flush logcat buffer to React state at a controlled rate (every 250ms)
+    const flushInterval = setInterval(() => {
+      if (incomingLogsBufferRef.current.length > 0) {
+        const batch = incomingLogsBufferRef.current;
+        incomingLogsBufferRef.current = [];
+
+        setLogs((prev) => {
+          const updated = [...prev, ...batch];
+          return updated.length > 500 ? updated.slice(updated.length - 500) : updated;
+        });
+      }
+    }, 250);
+
+    return () => {
+      unbindLogcat();
+      clearInterval(flushInterval);
+      window.electronAPI.stopLogcat();
+    };
+  }, [selectedDevice, logcatEnabled]);
 
   const handleConnectWifi = async (ipPort: string) => {
     const res = await window.electronAPI.connectWifi(ipPort);
@@ -106,7 +117,12 @@ export const App: React.FC = () => {
         {/* Right Panel: Screen Recorder & Logcat Console */}
         <div className="flex-1 flex flex-col min-w-[500px]">
           <RecorderControl device={selectedDevice} />
-          <LogcatViewer logs={logs} onClearLogs={() => setLogs([])} />
+          <LogcatViewer
+            logs={logs}
+            onClearLogs={() => setLogs([])}
+            logcatEnabled={logcatEnabled}
+            onToggleLogcat={() => setLogcatEnabled((prev) => !prev)}
+          />
         </div>
       </div>
     </div>
@@ -114,3 +130,4 @@ export const App: React.FC = () => {
 };
 
 export default App;
+

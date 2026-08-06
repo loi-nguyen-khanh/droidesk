@@ -1,13 +1,15 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
-import { Search, Trash2, Download, Pause, Play, Filter } from 'lucide-react';
+import { Search, Trash2, Download, Pause, Play, Filter, Radio } from 'lucide-react';
 import { LogcatEntry } from '../../types';
 
 interface LogcatViewerProps {
   logs: string[];
   onClearLogs: () => void;
+  logcatEnabled: boolean;
+  onToggleLogcat: () => void;
 }
 
-export const LogcatViewer: React.FC<LogcatViewerProps> = ({ logs, onClearLogs }) => {
+export const LogcatViewer: React.FC<LogcatViewerProps> = ({ logs, onClearLogs, logcatEnabled, onToggleLogcat }) => {
   const [filterText, setFilterText] = useState('');
   const [selectedLevel, setSelectedLevel] = useState<string>('ALL');
   const [autoScroll, setAutoScroll] = useState(true);
@@ -136,6 +138,19 @@ export const LogcatViewer: React.FC<LogcatViewerProps> = ({ logs, onClearLogs })
 
         {/* Controls */}
         <div className="flex items-center gap-1">
+          <button
+            onClick={onToggleLogcat}
+            title={logcatEnabled ? 'Stop Logcat Stream' : 'Start Logcat Stream'}
+            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+              logcatEnabled
+                ? 'bg-emerald-600/20 text-emerald-400 border-emerald-800 hover:bg-emerald-600/30'
+                : 'bg-[#141414] text-gray-400 border-[#333333] hover:text-gray-200 hover:bg-[#282828]'
+            }`}
+          >
+            <Radio className={`w-3.5 h-3.5 ${logcatEnabled ? 'animate-pulse' : ''}`} />
+            <span>{logcatEnabled ? 'Live' : 'Off'}</span>
+          </button>
+
           <button
             onClick={() => setAutoScroll(!autoScroll)}
             title={autoScroll ? 'Pause Auto Scroll' : 'Resume Auto Scroll'}
