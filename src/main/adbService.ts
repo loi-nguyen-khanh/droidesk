@@ -11,6 +11,7 @@ export class AdbService {
   private logcatProcess: ChildProcess | null = null;
   private screenStreamProcess: ChildProcess | null = null;
   private ffmpegStreamProcess: ChildProcess | null = null;
+  private isStreamingActive: boolean = false;
 
   private recordStreamProcess: ChildProcess | null = null;
   private ffmpegRecordProcess: ChildProcess | null = null;
@@ -125,28 +126,24 @@ export class AdbService {
   }
 
   /**
-   * Stream Screen with H.264 + FFmpeg MJPEG
+   * Stream Screen with H.264 + FFmpeg MJPEG.
+   * Uses auto-loop to overcome Android's 180s screenrecord limit.
+   * FFmpeg MJPEG converter stays running; ADB screenrecord restarts every 180s.
    */
   public startScreenStream(deviceId: string, window: BrowserWindow) {
-    if (this.screenStreamProcess && this.currentDeviceId === deviceId) {
-      return; // Keep ongoing live stream active
+    if (this.isStreamingActive && this.currentDeviceId === deviceId) {
+      return;
     }
 
     this.stopScreenStream();
     this.currentDeviceId = deviceId;
     this.currentWindow = window;
     this.lastFrameSentTime = 0;
+    this.isStreamingActive = true;
 
-    this.screenStreamProcess = spawn(this.adbPath, [
-      '-s', deviceId,
-      'exec-out',
-      'screenrecord',
-      '--bit-rate', '4000000',
-      '--output-format=h264',
-      '-'
-    ]);
-
+    // Start FFmpeg MJPEG converter — stays running for the entire stream session
     this.ffmpegStreamProcess = spawn(this.ffmpegPath, [
+      '-f', 'h264',
       '-i', 'pipe:0',
       '-vf', 'scale=720:-1',
       '-f', 'image2pipe',
@@ -155,14 +152,8 @@ export class AdbService {
       'pipe:1'
     ]);
 
-    this.screenStreamProcess.on('error', () => {});
-    this.screenStreamProcess.stdout?.on('error', () => {});
     this.ffmpegStreamProcess.on('error', () => {});
     this.ffmpegStreamProcess.stdin?.on('error', () => {});
-
-    if (this.screenStreamProcess.stdout && this.ffmpegStreamProcess.stdin) {
-      this.screenStreamProcess.stdout.pipe(this.ffmpegStreamProcess.stdin);
-    }
 
     let imageBuffer = Buffer.alloc(0);
 
@@ -198,12 +189,48 @@ export class AdbService {
         eoi = imageBuffer.indexOf(Buffer.from([0xff, 0xd9]));
       }
     });
+
+    // Auto-loop ADB screenrecord every 180s to keep the stream alive indefinitely
+    const spawnStreamScreenrecord = () => {
+      if (!this.isStreamingActive || !this.ffmpegStreamProcess) return;
+
+      const adbProc = spawn(this.adbPath, [
+        '-s', deviceId,
+        'exec-out',
+        'screenrecord',
+        '--time-limit', '180',
+        '--bit-rate', '4000000',
+        '--output-format=h264',
+        '-'
+      ]);
+
+      this.screenStreamProcess = adbProc;
+      adbProc.on('error', () => {});
+      adbProc.stdout?.on('error', () => {});
+
+      if (adbProc.stdout && this.ffmpegStreamProcess?.stdin) {
+        adbProc.stdout.pipe(this.ffmpegStreamProcess.stdin, { end: false });
+      }
+
+      adbProc.on('close', () => {
+        if (this.screenStreamProcess === adbProc) {
+          this.screenStreamProcess = null;
+        }
+        // Auto-restart for next 180s segment if stream is still active
+        if (this.isStreamingActive) {
+          spawnStreamScreenrecord();
+        }
+      });
+    };
+
+    spawnStreamScreenrecord();
   }
 
   public stopScreenStream() {
+    this.isStreamingActive = false;
+
     if (this.screenStreamProcess) {
       this.screenStreamProcess.stdout?.unpipe();
-      this.screenStreamProcess.stdout?.destroy();
       this.screenStreamProcess.kill('SIGKILL');
       this.screenStreamProcess = null;
     }
@@ -254,6 +281,12 @@ export class AdbService {
     }
   }
 
+  /**
+   * Start screen recording using fragmented MP4 format.
+   * Uses a screenrecord auto-loop to overcome Android's 180s limit.
+   * Fragmented MP4 (-movflags +frag_keyframe+empty_moov) ensures the
+   * file is always playable even if the process is killed abruptly.
+   */
   public async startRecording(deviceId: string, options: RecordingOptions): Promise<{ success: boolean; message: string }> {
     if (this.ffmpegRecordProcess || this.recordStreamProcess) {
       return { success: false, message: 'Recording is already running' };
@@ -263,7 +296,6 @@ export class AdbService {
     this.isRecordingActive = true;
     this.recordingLogcatBuffer = [];
 
-    // Create a dedicated folder in ~/Downloads for this recording session
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
     const folderName = `Android_Record_${timestamp}`;
     const downloadsDir = path.join(os.homedir(), 'Downloads');
@@ -273,38 +305,69 @@ export class AdbService {
     const rawVideoPath = path.join(this.currentSessionFolderPath, 'raw_video.mp4');
 
     return new Promise((resolve) => {
-      // 1. Record H.264 stream with 30 FPS wallclock timestamps to fix 2x playback speed
-      this.recordStreamProcess = spawn(this.adbPath, [
-        '-s', deviceId,
-        'exec-out',
-        'screenrecord',
-        '--bit-rate', '6000000',
-        '--output-format=h264',
-        '-'
-      ]);
-
+      // 1. Start FFmpeg with fragmented MP4 — file is always valid, no moov finalization needed
       this.ffmpegRecordProcess = spawn(this.ffmpegPath, [
         '-use_wallclock_as_timestamps', '1',
         '-r', '30',
+        '-f', 'h264',           // Explicitly tell FFmpeg input is raw H.264
         '-i', 'pipe:0',
         '-c:v', 'copy',
+        '-movflags', '+frag_keyframe+empty_moov',  // Fragmented MP4: always playable
         '-y',
         rawVideoPath
       ]);
 
-      this.recordStreamProcess.on('error', () => {});
-      this.recordStreamProcess.stdout?.on('error', () => {});
-      this.ffmpegRecordProcess.on('error', () => {});
+      this.ffmpegRecordProcess.on('error', (err) => {
+        console.error('[Recording] FFmpeg process error:', err.message);
+      });
       this.ffmpegRecordProcess.stdin?.on('error', () => {});
 
-      if (this.recordStreamProcess.stdout && this.ffmpegRecordProcess.stdin) {
-        this.recordStreamProcess.stdout.pipe(this.ffmpegRecordProcess.stdin);
-      }
+      this.ffmpegRecordProcess.stderr?.on('data', (data: Buffer) => {
+        // Log FFmpeg stderr for debugging (only errors)
+        const msg = data.toString();
+        if (msg.includes('Error') || msg.includes('error') || msg.includes('Invalid')) {
+          console.error('[Recording] FFmpeg:', msg.trim());
+        }
+      });
 
-      // 2. Audio recording via Mac microphone if enabled
+      // 2. Auto-loop screenrecord to overcome Android's 180s hard limit
+      const spawnScreenrecord = () => {
+        if (!this.isRecordingActive || !this.ffmpegRecordProcess) return;
+
+        const adbProc = spawn(this.adbPath, [
+          '-s', deviceId,
+          'exec-out',
+          'screenrecord',
+          '--time-limit', '180',
+          '--bit-rate', '6000000',
+          '--output-format=h264',
+          '-'
+        ]);
+
+        this.recordStreamProcess = adbProc;
+        adbProc.on('error', () => {});
+        adbProc.stdout?.on('error', () => {});
+
+        if (adbProc.stdout && this.ffmpegRecordProcess?.stdin) {
+          adbProc.stdout.pipe(this.ffmpegRecordProcess.stdin, { end: false });
+        }
+
+        adbProc.on('close', () => {
+          if (this.recordStreamProcess === adbProc) {
+            this.recordStreamProcess = null;
+          }
+          // Auto-restart for next 180s segment if still recording
+          if (this.isRecordingActive) {
+            spawnScreenrecord();
+          }
+        });
+      };
+
+      spawnScreenrecord();
+
+      // 3. Audio recording via Mac microphone if enabled
       if (options.recordLaptopMic) {
         const rawAudioPath = path.join(this.currentSessionFolderPath!, 'raw_audio.aac');
-
         this.audioRecordProcess = spawn(this.ffmpegPath, [
           '-f', 'avfoundation',
           '-i', ':1',
@@ -315,9 +378,8 @@ export class AdbService {
           '-y',
           rawAudioPath
         ]);
-
         this.audioRecordProcess.on('error', (err) => {
-          console.error('Audio recorder process error:', err);
+          console.error('[Recording] Audio process error:', err);
           this.audioRecordProcess = null;
         });
       }
@@ -328,6 +390,11 @@ export class AdbService {
     });
   }
 
+  /**
+   * Stop recording and finalize output files.
+   * Because we use fragmented MP4, the raw_video.mp4 is always valid
+   * even if FFmpeg is killed — no moov finalization step needed.
+   */
   public async stopRecording(deviceId: string): Promise<RecordingResult> {
     this.isRecordingActive = false;
     const sessionFolder = this.currentSessionFolderPath || path.join(os.homedir(), 'Downloads');
@@ -336,84 +403,104 @@ export class AdbService {
     const finalVideoPath = path.join(sessionFolder, 'video.mp4');
     const finalLogcatPath = path.join(sessionFolder, 'logcat.log');
 
-    return new Promise((resolve) => {
-      // 1. Stop video recording processes cleanly without touching live screen mirror stream
-      if (this.recordStreamProcess) {
-        this.recordStreamProcess.stdout?.unpipe();
-        this.recordStreamProcess.kill('SIGKILL');
-        this.recordStreamProcess = null;
+    // 1. Kill ADB screenrecord stream first
+    if (this.recordStreamProcess) {
+      this.recordStreamProcess.stdout?.unpipe();
+      this.recordStreamProcess.kill('SIGKILL');
+      this.recordStreamProcess = null;
+    }
+
+    // 2. Gracefully close FFmpeg stdin, then wait for it to exit
+    const ffmpegExitPromise = new Promise<void>((resolve) => {
+      if (!this.ffmpegRecordProcess) {
+        resolve();
+        return;
       }
 
-      if (this.ffmpegRecordProcess) {
-        try {
-          this.ffmpegRecordProcess.stdin?.end();
-          this.ffmpegRecordProcess.kill('SIGINT');
-        } catch (e) {
-          // Ignore
-        }
-        this.ffmpegRecordProcess = null;
-      }
+      const proc = this.ffmpegRecordProcess;
 
-      // 2. Stop audio recording process
-      if (this.audioRecordProcess) {
-        try {
-          this.audioRecordProcess.stdin?.end();
-          this.audioRecordProcess.kill('SIGINT');
-        } catch (e) {
-          // Ignore
-        }
-        this.audioRecordProcess = null;
-      }
+      // Safety timeout: force kill after 5s if FFmpeg hangs
+      const killTimer = setTimeout(() => {
+        try { proc.kill('SIGKILL'); } catch (e) {}
+        resolve();
+      }, 5000);
 
-      // 3. Process output files
-      setTimeout(() => {
-        const hasRawVideo = fs.existsSync(rawVideoPath) && fs.statSync(rawVideoPath).size > 0;
-        const hasRawAudio = fs.existsSync(rawAudioPath) && fs.statSync(rawAudioPath).size > 100;
+      proc.on('close', () => {
+        clearTimeout(killTimer);
+        resolve();
+      });
 
-        const finishRecording = () => {
-          // Export Logcat if requested
-          let exportedLogPath: string | undefined;
-          if (this.recordingOptions.autoExportLogcat && this.recordingLogcatBuffer.length > 0) {
-            try {
-              fs.writeFileSync(finalLogcatPath, this.recordingLogcatBuffer.join('\n'), 'utf-8');
-              exportedLogPath = finalLogcatPath;
-            } catch (e) {
-              console.error('Failed to write logcat file:', e);
-            }
-          }
+      // Close stdin to signal EOF — FFmpeg will flush and exit cleanly
+      try {
+        proc.stdin?.end();
+      } catch (e) {}
 
-          const videoExists = fs.existsSync(finalVideoPath);
-          resolve({
-            success: videoExists || hasRawVideo,
-            folderPath: sessionFolder,
-            videoPath: videoExists ? finalVideoPath : (hasRawVideo ? rawVideoPath : undefined),
-            logcatPath: exportedLogPath
-          });
-        };
-
-        if (hasRawVideo && hasRawAudio) {
-          // Merge video + audio using FFmpeg with 1.0x wallclock sync
-          exec(
-            `"${this.ffmpegPath}" -i "${rawVideoPath}" -i "${rawAudioPath}" -c:v copy -c:a aac -shortest -y "${finalVideoPath}"`,
-            () => {
-              try {
-                if (fs.existsSync(rawVideoPath)) fs.unlinkSync(rawVideoPath);
-                if (fs.existsSync(rawAudioPath)) fs.unlinkSync(rawAudioPath);
-              } catch (e) {}
-              finishRecording();
-            }
-          );
-        } else if (hasRawVideo) {
-          try {
-            fs.renameSync(rawVideoPath, finalVideoPath);
-          } catch (e) {
-            console.error('Failed to rename raw video:', e);
-          }
-          finishRecording();
-        } else {
-          finishRecording();
-        }
-      }, 1000);
+      this.ffmpegRecordProcess = null;
     });
+
+    // 3. Stop audio recording
+    if (this.audioRecordProcess) {
+      try {
+        this.audioRecordProcess.stdin?.end();
+        this.audioRecordProcess.kill('SIGINT');
+      } catch (e) {}
+      this.audioRecordProcess = null;
+    }
+
+    // 4. Wait for FFmpeg to finish writing
+    await ffmpegExitPromise;
+
+    // 5. Small extra delay to ensure filesystem sync
+    await new Promise(r => setTimeout(r, 500));
+
+    // 6. Process output files
+    const hasRawVideo = fs.existsSync(rawVideoPath) && fs.statSync(rawVideoPath).size > 0;
+    const hasRawAudio = fs.existsSync(rawAudioPath) && fs.statSync(rawAudioPath).size > 100;
+
+    const finishRecording = (): RecordingResult => {
+      // Export Logcat if requested
+      let exportedLogPath: string | undefined;
+      if (this.recordingOptions.autoExportLogcat && this.recordingLogcatBuffer.length > 0) {
+        try {
+          fs.writeFileSync(finalLogcatPath, this.recordingLogcatBuffer.join('\n'), 'utf-8');
+          exportedLogPath = finalLogcatPath;
+        } catch (e) {
+          console.error('Failed to write logcat file:', e);
+        }
+      }
+
+      const videoExists = fs.existsSync(finalVideoPath);
+      return {
+        success: videoExists || hasRawVideo,
+        folderPath: sessionFolder,
+        videoPath: videoExists ? finalVideoPath : (hasRawVideo ? rawVideoPath : undefined),
+        logcatPath: exportedLogPath
+      };
+    };
+
+    if (hasRawVideo && hasRawAudio) {
+      // Merge video + audio
+      return new Promise((resolve) => {
+        exec(
+          `"${this.ffmpegPath}" -i "${rawVideoPath}" -i "${rawAudioPath}" -c:v copy -c:a aac -shortest -y "${finalVideoPath}"`,
+          () => {
+            try {
+              if (fs.existsSync(rawVideoPath)) fs.unlinkSync(rawVideoPath);
+              if (fs.existsSync(rawAudioPath)) fs.unlinkSync(rawAudioPath);
+            } catch (e) {}
+            resolve(finishRecording());
+          }
+        );
+      });
+    } else if (hasRawVideo) {
+      try {
+        fs.renameSync(rawVideoPath, finalVideoPath);
+      } catch (e) {
+        console.error('Failed to rename raw video:', e);
+      }
+      return finishRecording();
+    } else {
+      return finishRecording();
+    }
   }
 }
