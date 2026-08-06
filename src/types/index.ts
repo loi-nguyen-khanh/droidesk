@@ -4,6 +4,8 @@ export interface AdbDevice {
   model?: string;
   product?: string;
   isWifi?: boolean;
+  screenWidth?: number;
+  screenHeight?: number;
 }
 
 export interface LogcatEntry {

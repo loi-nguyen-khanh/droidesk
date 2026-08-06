@@ -37,12 +37,15 @@ export const ScreenMirror: React.FC<ScreenMirrorProps> = ({ device, frameUrl }) 
     }
   };
 
-  // Touch event coordinate calculation
+  // Touch event coordinate calculation — map displayed image coords to actual device resolution
+  const deviceWidth = device?.screenWidth || 1024;
+  const deviceHeight = device?.screenHeight || 600;
+
   const handleMouseDown = (e: React.MouseEvent<HTMLImageElement>) => {
     if (!imgRef.current) return;
     const rect = imgRef.current.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * (imgRef.current.naturalWidth || 1080);
-    const y = ((e.clientY - rect.top) / rect.height) * (imgRef.current.naturalHeight || 1920);
+    const x = ((e.clientX - rect.left) / rect.width) * deviceWidth;
+    const y = ((e.clientY - rect.top) / rect.height) * deviceHeight;
 
     dragStartRef.current = { x, y, time: Date.now() };
   };
@@ -50,8 +53,8 @@ export const ScreenMirror: React.FC<ScreenMirrorProps> = ({ device, frameUrl }) 
   const handleMouseUp = (e: React.MouseEvent<HTMLImageElement>) => {
     if (!imgRef.current || !dragStartRef.current || !device) return;
     const rect = imgRef.current.getBoundingClientRect();
-    const endX = ((e.clientX - rect.left) / rect.width) * (imgRef.current.naturalWidth || 1080);
-    const endY = ((e.clientY - rect.top) / rect.height) * (imgRef.current.naturalHeight || 1920);
+    const endX = ((e.clientX - rect.left) / rect.width) * deviceWidth;
+    const endY = ((e.clientY - rect.top) / rect.height) * deviceHeight;
 
     const startX = dragStartRef.current.x;
     const startY = dragStartRef.current.y;

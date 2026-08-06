@@ -58,7 +58,7 @@ export class AdbService {
 
   public async getDevices(): Promise<AdbDevice[]> {
     return new Promise((resolve) => {
-      exec(`"${this.adbPath}" devices -l`, (err, stdout) => {
+      exec(`"${this.adbPath}" devices -l`, async (err, stdout) => {
         if (err || !stdout) {
           return resolve([]);
         }
@@ -82,15 +82,43 @@ export class AdbService {
               }
             }
 
-            devices.push({
+            const device: AdbDevice = {
               id,
               type,
               model,
               isWifi: id.includes(':')
-            });
+            };
+
+            // Fetch screen resolution for connected devices
+            if (type === 'device') {
+              try {
+                const size = await this.getDeviceScreenSize(id);
+                device.screenWidth = size.width;
+                device.screenHeight = size.height;
+              } catch (e) {
+                // Ignore — will use fallback in renderer
+              }
+            }
+
+            devices.push(device);
           }
         }
         resolve(devices);
+      });
+    });
+  }
+
+  private getDeviceScreenSize(deviceId: string): Promise<{ width: number; height: number }> {
+    return new Promise((resolve, reject) => {
+      exec(`"${this.adbPath}" -s ${deviceId} shell wm size`, (err, stdout) => {
+        if (err || !stdout) return reject(err);
+        // Parse "Physical size: 1024x600"
+        const match = stdout.match(/(\d+)x(\d+)/);
+        if (match) {
+          resolve({ width: parseInt(match[1]), height: parseInt(match[2]) });
+        } else {
+          reject(new Error('Could not parse screen size'));
+        }
       });
     });
   }
