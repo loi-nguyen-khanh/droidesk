@@ -1,0 +1,194 @@
+import React, { useState, useMemo, useRef, useEffect } from 'react';
+import { Search, Trash2, Download, Pause, Play, Filter } from 'lucide-react';
+
+
+interface LogcatViewerProps {
+  logs: string[];
+  onClearLogs: () => void;
+}
+
+export const LogcatViewer: React.FC<LogcatViewerProps> = ({ logs, onClearLogs }) => {
+  const [filterText, setFilterText] = useState('');
+  const [selectedLevel, setSelectedLevel] = useState<string>('ALL');
+  const [autoScroll, setAutoScroll] = useState(true);
+  const logContainerRef = useRef<HTMLDivElement>(null);
+
+  // Parse raw logcat lines
+  const parsedLogs = useMemo(() => {
+    return logs.map((line, idx) => {
+      // Threadtime format: 08-06 17:50:00.123 1234 5678 D Tag: Message
+      const match = line.match(/^(\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\.\d+)\s+(\d+)\s+(\d+)\s+([VDIWEF])\s+([^:]+):\s+(.*)$/);
+      if (match) {
+        return {
+          id: idx,
+          date: match[1],
+          pid: match[2],
+          tid: match[3],
+          level: match[4] as 'V' | 'D' | 'I' | 'W' | 'E' | 'F',
+          tag: match[5].trim(),
+          message: match[6],
+          raw: line
+        };
+      }
+      return {
+        id: idx,
+        date: '',
+        pid: '',
+        tid: '',
+        level: 'I' as const,
+        tag: 'System',
+        message: line,
+        raw: line
+      };
+    });
+  }, [logs]);
+
+  // Filter logs by level & search query
+  const filteredLogs = useMemo(() => {
+    return parsedLogs.filter((item) => {
+      if (selectedLevel !== 'ALL' && item.level !== selectedLevel) {
+        return false;
+      }
+      if (filterText.trim()) {
+        const query = filterText.toLowerCase();
+        return (
+          item.message.toLowerCase().includes(query) ||
+          item.tag.toLowerCase().includes(query) ||
+          item.pid.includes(query)
+        );
+      }
+      return true;
+    });
+  }, [parsedLogs, filterText, selectedLevel]);
+
+  // Auto scroll to bottom
+  useEffect(() => {
+    if (autoScroll && logContainerRef.current) {
+      logContainerRef.current.scrollTop = logContainerRef.current.scrollHeight;
+    }
+  }, [filteredLogs, autoScroll]);
+
+  // Export logcat to file
+  const handleExport = () => {
+    const textContent = filteredLogs.map((l) => l.raw).join('\n');
+    const blob = new Blob([textContent], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `logcat_${new Date().toISOString().replace(/[:.]/g, '-')}.log`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const getLevelColor = (level: string) => {
+    switch (level) {
+      case 'E':
+      case 'F':
+        return 'text-red-400 bg-red-950/40 border-red-800';
+      case 'W':
+        return 'text-amber-400 bg-amber-950/40 border-amber-800';
+      case 'I':
+        return 'text-blue-400 bg-blue-950/40 border-blue-800';
+      case 'D':
+        return 'text-emerald-400 bg-emerald-950/40 border-emerald-800';
+      default:
+        return 'text-gray-400 bg-gray-800/40 border-gray-700';
+    }
+  };
+
+  return (
+    <div className="flex-1 flex flex-col bg-[#141414] overflow-hidden">
+      {/* Logcat Header Controls */}
+      <div className="p-3 bg-[#1e1e1e] border-b border-[#2d2d2d] flex items-center justify-between gap-3">
+        {/* Search Input */}
+        <div className="flex-1 relative">
+          <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-2.5" />
+          <input
+            type="text"
+            value={filterText}
+            onChange={(e) => setFilterText(e.target.value)}
+            placeholder="Filter by Tag, Message, PID..."
+            className="w-full bg-[#141414] border border-[#333333] text-gray-200 text-xs pl-8 pr-3 py-1.5 rounded-lg focus:outline-none focus:border-blue-500"
+          />
+        </div>
+
+        {/* Level Filter */}
+        <div className="flex items-center gap-1.5">
+          <Filter className="w-3.5 h-3.5 text-gray-400" />
+          <select
+            value={selectedLevel}
+            onChange={(e) => setSelectedLevel(e.target.value)}
+            className="bg-[#141414] text-gray-200 text-xs px-2.5 py-1.5 rounded-lg border border-[#333333] focus:outline-none focus:border-blue-500"
+          >
+            <option value="ALL">All Levels</option>
+            <option value="V">Verbose (V)</option>
+            <option value="D">Debug (D)</option>
+            <option value="I">Info (I)</option>
+            <option value="W">Warning (W)</option>
+            <option value="E">Error (E)</option>
+          </select>
+        </div>
+
+        {/* Controls */}
+        <div className="flex items-center gap-1">
+          <button
+            onClick={() => setAutoScroll(!autoScroll)}
+            title={autoScroll ? 'Pause Auto Scroll' : 'Resume Auto Scroll'}
+            className={`p-1.5 rounded-lg border border-[#333333] transition-colors ${
+              autoScroll ? 'bg-blue-600/20 text-blue-400 border-blue-800' : 'bg-[#141414] text-gray-400 hover:text-gray-200'
+            }`}
+          >
+            {autoScroll ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+          </button>
+
+          <button
+            onClick={onClearLogs}
+            title="Clear Logcat"
+            className="p-1.5 bg-[#141414] hover:bg-[#282828] text-gray-400 hover:text-gray-200 rounded-lg border border-[#333333] transition-colors"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            onClick={handleExport}
+            title="Export Logcat to .log File"
+            className="flex items-center gap-1 px-2.5 py-1.5 bg-[#141414] hover:bg-[#282828] text-gray-300 text-xs font-medium rounded-lg border border-[#333333] transition-colors"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Export</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Logcat Output Window */}
+      <div
+        ref={logContainerRef}
+        className="flex-1 overflow-y-auto font-mono text-[11px] p-2 space-y-1 bg-[#101010]"
+      >
+        {filteredLogs.length === 0 ? (
+          <div className="h-full flex items-center justify-center text-gray-600 text-xs">
+            No logcat output available. Select a device or adjust filter.
+          </div>
+        ) : (
+          filteredLogs.map((item) => (
+            <div
+              key={item.id}
+              className="flex items-start gap-2 hover:bg-[#1a1a1a] px-2 py-0.5 rounded leading-relaxed border-b border-[#181818]"
+            >
+              <span className="text-gray-500 shrink-0">{item.date}</span>
+              <span
+                className={`px-1 rounded text-[10px] font-bold border shrink-0 ${getLevelColor(
+                  item.level
+                )}`}
+              >
+                {item.level}
+              </span>
+              <span className="text-purple-400 shrink-0 max-w-[120px] truncate">{item.tag}</span>
+              <span className="text-gray-300 break-all">{item.message}</span>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,23 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Dependency directories
+node_modules/
+
+# Build outputs
+dist/
+dist-electron/
+
+# macOS / IDE junk
+.DS_Store
+.vscode/
+.idea/
+*.swp
+
+# Environment files
+.env
+.env.local
