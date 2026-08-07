@@ -1,4 +1,4 @@
-import { AdbDevice, RecordingOptions, RecordingResult } from '../types';
+import { AdbDevice, RecordingOptions, RecordingResult, VysorConfig } from '../types';
 
 declare global {
   interface Window {
@@ -12,6 +12,7 @@ declare global {
       sendSwipe: (deviceId: string, x1: number, y1: number, x2: number, y2: number, duration?: number) => void;
       sendKey: (deviceId: string, keycode: string) => void;
       sendText: (deviceId: string, text: string) => void;
+      runShellCommand: (deviceId: string, shellCmd: string) => void;
 
       startScreenStream: (deviceId: string) => void;
       stopScreenStream: () => void;
@@ -28,6 +29,11 @@ declare global {
       stopRecording: (deviceId: string, saveDir?: string) => Promise<RecordingResult>;
 
       openFileInFinder: (filePath: string) => void;
+
+      getVysorConfig: () => Promise<{ success: boolean; config?: VysorConfig; error?: string }>;
+      importVysorConfig: () => Promise<{ success: boolean; config?: VysorConfig; error?: string }>;
+      saveVysorConfig: (jsonContent: string) => Promise<{ success: boolean; config?: VysorConfig; error?: string }>;
+      clearVysorConfig: () => Promise<{ success: boolean }>;
     };
   }
 }

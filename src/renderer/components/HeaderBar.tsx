@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Smartphone, RefreshCw, Wifi, Cpu, AlertCircle, CheckCircle2 } from 'lucide-react';
-import { AdbDevice } from '../../types';
+import { Smartphone, RefreshCw, Wifi, Cpu, AlertCircle, CheckCircle2, Sliders } from 'lucide-react';
+import { AdbDevice, VysorConfig } from '../../types';
 
 interface HeaderBarProps {
   devices: AdbDevice[];
@@ -8,6 +8,8 @@ interface HeaderBarProps {
   onSelectDevice: (device: AdbDevice | null) => void;
   onRefreshDevices: () => void;
   onConnectWifi: (ipPort: string) => Promise<boolean>;
+  vysorConfig: VysorConfig | null;
+  onOpenVysorModal: () => void;
 }
 
 export const HeaderBar: React.FC<HeaderBarProps> = ({
@@ -16,6 +18,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onSelectDevice,
   onRefreshDevices,
   onConnectWifi,
+  vysorConfig,
+  onOpenVysorModal
 }) => {
   const [showWifiModal, setShowWifiModal] = useState(false);
   const [wifiIp, setWifiIp] = useState('');
@@ -44,6 +48,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
     }
   };
 
+  const navButtonCount = vysorConfig?.android?.navigationBar?.buttons?.length || 0;
+
   return (
     <header className="h-14 bg-[#1f1f1f] border-b border-[#2d2d2d] flex items-center justify-between px-4 drag-region select-none">
       {/* Title & App Logo */}
@@ -54,7 +60,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         </div>
       </div>
 
-      {/* Center: Device Selector */}
+      {/* Center: Device Selector & Wireless & Config Buttons */}
       <div className="flex items-center gap-2 no-drag">
         <Smartphone className="w-4 h-4 text-gray-400" />
         <select
@@ -76,7 +82,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         <button
           onClick={onRefreshDevices}
           title="Refresh ADB Devices"
-          className="p-2 bg-[#2a2a2a] hover:bg-[#353535] text-gray-300 rounded-lg border border-[#3d3d3d] transition-colors"
+          className="p-2 bg-[#2a2a2a] hover:bg-[#353535] text-gray-300 rounded-lg border border-[#3d3d3d] transition-colors cursor-pointer"
         >
           <RefreshCw className="w-4 h-4" />
         </button>
@@ -84,10 +90,28 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         <button
           onClick={() => setShowWifiModal(true)}
           title="Connect ADB via Wi-Fi IP"
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium rounded-lg transition-colors"
+          className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium rounded-lg transition-colors cursor-pointer"
         >
           <Wifi className="w-3.5 h-3.5" />
           <span>Connect Wireless</span>
+        </button>
+
+        <button
+          onClick={onOpenVysorModal}
+          title="Customize Vysor JSON Config"
+          className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
+            vysorConfig
+              ? 'bg-indigo-950/70 border-indigo-700 text-indigo-300 hover:bg-indigo-900/80'
+              : 'bg-[#2a2a2a] border-[#3d3d3d] text-gray-300 hover:bg-[#353535]'
+          }`}
+        >
+          <Sliders className="w-3.5 h-3.5 text-indigo-400" />
+          <span>Vysor Config</span>
+          {navButtonCount > 0 && (
+            <span className="px-1.5 py-0.2 bg-indigo-500 text-white rounded-full text-[10px] font-bold">
+              {navButtonCount}
+            </span>
+          )}
         </button>
       </div>
 

@@ -3,7 +3,8 @@ import { HeaderBar } from './components/HeaderBar';
 import { ScreenMirror } from './components/ScreenMirror';
 import { LogcatViewer } from './components/LogcatViewer';
 import { RecorderControl } from './components/RecorderControl';
-import { AdbDevice } from '../types';
+import { VysorConfigModal } from './components/VysorConfigModal';
+import { AdbDevice, VysorConfig } from '../types';
 
 export const App: React.FC = () => {
   const [devices, setDevices] = useState<AdbDevice[]>([]);
@@ -11,7 +12,18 @@ export const App: React.FC = () => {
   const [frameUrl, setFrameUrl] = useState<string | null>(null);
   const [logs, setLogs] = useState<string[]>([]);
   const [logcatEnabled, setLogcatEnabled] = useState(true);
+  const [vysorConfig, setVysorConfig] = useState<VysorConfig | null>(null);
+  const [isVysorModalOpen, setIsVysorModalOpen] = useState(false);
   const incomingLogsBufferRef = useRef<string[]>([]);
+
+  // Load active Vysor config on startup
+  useEffect(() => {
+    window.electronAPI.getVysorConfig().then((res) => {
+      if (res.success && res.config) {
+        setVysorConfig(res.config);
+      }
+    });
+  }, []);
 
   // Fetch devices from ADB with reference stabilization
   const refreshDevices = useCallback(async () => {
@@ -107,12 +119,18 @@ export const App: React.FC = () => {
         onSelectDevice={setSelectedDevice}
         onRefreshDevices={refreshDevices}
         onConnectWifi={handleConnectWifi}
+        vysorConfig={vysorConfig}
+        onOpenVysorModal={() => setIsVysorModalOpen(true)}
       />
 
       {/* Main Content Workspace */}
       <div className="flex-1 flex overflow-hidden">
         {/* Left Panel: Android Screen Mirror & Controls */}
-        <ScreenMirror device={selectedDevice} frameUrl={frameUrl} />
+        <ScreenMirror
+          device={selectedDevice}
+          frameUrl={frameUrl}
+          vysorConfig={vysorConfig}
+        />
 
         {/* Right Panel: Screen Recorder & Logcat Console */}
         <div className="flex-1 flex flex-col min-w-[500px]">
@@ -125,9 +143,16 @@ export const App: React.FC = () => {
           />
         </div>
       </div>
+
+      {/* Customize Vysor Config Modal */}
+      <VysorConfigModal
+        isOpen={isVysorModalOpen}
+        onClose={() => setIsVysorModalOpen(false)}
+        config={vysorConfig}
+        onConfigChange={(newConfig) => setVysorConfig(newConfig)}
+      />
     </div>
   );
 };
 
 export default App;
-

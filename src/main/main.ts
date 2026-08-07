@@ -1,11 +1,13 @@
-import { app, BrowserWindow, ipcMain, shell, systemPreferences } from 'electron';
+import { app, BrowserWindow, ipcMain, shell, systemPreferences, dialog } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import { AdbService } from './adbService';
-import { RecordingOptions } from '../types';
+import { RecordingOptions, VysorConfig } from '../types';
 
 let mainWindow: BrowserWindow | null = null;
 const adbService = new AdbService();
+
+const getVysorConfigPath = () => path.join(app.getPath('userData'), 'vysor_custom_config.json');
 
 async function checkMacPermissions(): Promise<{ status: string; granted: boolean }> {
   if (process.platform === 'darwin') {
@@ -100,6 +102,10 @@ ipcMain.on('send-text', (_, { deviceId, text }) => {
   adbService.sendText(deviceId, text);
 });
 
+ipcMain.on('run-shell-command', (_, { deviceId, shellCmd }: { deviceId: string; shellCmd: string }) => {
+  adbService.runShellCommand(deviceId, shellCmd);
+});
+
 ipcMain.on('start-screen-stream', (_, deviceId: string) => {
   if (mainWindow) {
     adbService.startScreenStream(deviceId, mainWindow);
@@ -151,4 +157,63 @@ ipcMain.on('open-file-in-finder', (_, targetPath: string) => {
       shell.openPath(dir);
     }
   }
+});
+
+// Vysor Custom Config IPC Handlers
+ipcMain.handle('get-vysor-config', async (): Promise<{ success: boolean; config?: VysorConfig; error?: string }> => {
+  const configPath = getVysorConfigPath();
+  if (fs.existsSync(configPath)) {
+    try {
+      const content = fs.readFileSync(configPath, 'utf-8');
+      const config = JSON.parse(content);
+      return { success: true, config };
+    } catch (e: any) {
+      return { success: false, error: e.message };
+    }
+  }
+  return { success: false };
+});
+
+ipcMain.handle('import-vysor-config', async (): Promise<{ success: boolean; config?: VysorConfig; error?: string }> => {
+  if (!mainWindow) return { success: false, error: 'No window available' };
+
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Select Vysor Custom Config JSON File',
+    filters: [{ name: 'JSON Files', extensions: ['json'] }],
+    properties: ['openFile']
+  });
+
+  if (result.canceled || result.filePaths.length === 0) {
+    return { success: false, error: 'User canceled file selection' };
+  }
+
+  const selectedPath = result.filePaths[0];
+  try {
+    const content = fs.readFileSync(selectedPath, 'utf-8');
+    const config = JSON.parse(content);
+    fs.writeFileSync(getVysorConfigPath(), JSON.stringify(config, null, 2), 'utf-8');
+    return { success: true, config };
+  } catch (e: any) {
+    return { success: false, error: `Invalid JSON format: ${e.message}` };
+  }
+});
+
+ipcMain.handle('save-vysor-config', async (_, jsonContent: string): Promise<{ success: boolean; config?: VysorConfig; error?: string }> => {
+  try {
+    const config = JSON.parse(jsonContent);
+    fs.writeFileSync(getVysorConfigPath(), JSON.stringify(config, null, 2), 'utf-8');
+    return { success: true, config };
+  } catch (e: any) {
+    return { success: false, error: `Invalid JSON format: ${e.message}` };
+  }
+});
+
+ipcMain.handle('clear-vysor-config', async (): Promise<{ success: boolean }> => {
+  const configPath = getVysorConfigPath();
+  if (fs.existsSync(configPath)) {
+    try {
+      fs.unlinkSync(configPath);
+    } catch (e) {}
+  }
+  return { success: true };
 });

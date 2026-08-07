@@ -32,3 +32,42 @@ export interface RecordingResult {
   logcatPath?: string;
   error?: string;
 }
+
+export interface VysorNavButton {
+  class?: string;
+  title: string;
+  event: string | { type: string; shell?: string; code?: string; meta?: boolean };
+  stopClass?: string;
+  stopColor?: string;
+  command?: string;
+}
+
+export interface VysorConfig {
+  dark?: boolean;
+  dense?: boolean;
+  themeColor?: string;
+  accentColor?: string;
+  backgroundColor?: string;
+  android?: {
+    adb?: {
+      path?: string | null;
+      arguments?: string[];
+    };
+    mousedown?: Record<string, string | object>;
+    keydown?: Record<string, string | object>;
+    navigationBar?: {
+      buttons?: VysorNavButton[];
+    };
+    titleBar?: {
+      buttonGroups?: Array<{
+        buttons?: VysorNavButton[];
+        menuClass?: string;
+      }>;
+    };
+  };
+  apple?: Record<string, any>;
+  darwin?: Record<string, any>;
+  notifications?: Record<string, any>;
+  devices?: Record<string, any>;
+  titleBar?: Record<string, any>;
+}

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { AdbDevice, RecordingOptions, RecordingResult } from '../types';
+import { AdbDevice, RecordingOptions, RecordingResult, VysorConfig } from '../types';
 
 export const electronAPI = {
   getDevices: (): Promise<AdbDevice[]> => ipcRenderer.invoke('get-devices'),
@@ -11,6 +11,7 @@ export const electronAPI = {
   sendSwipe: (deviceId: string, x1: number, y1: number, x2: number, y2: number, duration?: number) => ipcRenderer.send('send-swipe', { deviceId, x1, y1, x2, y2, duration }),
   sendKey: (deviceId: string, keycode: string) => ipcRenderer.send('send-key', { deviceId, keycode }),
   sendText: (deviceId: string, text: string) => ipcRenderer.send('send-text', { deviceId, text }),
+  runShellCommand: (deviceId: string, shellCmd: string) => ipcRenderer.send('run-shell-command', { deviceId, shellCmd }),
 
   startScreenStream: (deviceId: string) => ipcRenderer.send('start-screen-stream', deviceId),
   stopScreenStream: () => ipcRenderer.send('stop-screen-stream'),
@@ -36,7 +37,13 @@ export const electronAPI = {
   stopRecording: (deviceId: string, saveDir?: string): Promise<RecordingResult> =>
     ipcRenderer.invoke('stop-recording', { deviceId, saveDir }),
 
-  openFileInFinder: (filePath: string) => ipcRenderer.send('open-file-in-finder', filePath)
+  openFileInFinder: (filePath: string) => ipcRenderer.send('open-file-in-finder', filePath),
+
+  // Vysor Custom Config APIs
+  getVysorConfig: (): Promise<{ success: boolean; config?: VysorConfig; error?: string }> => ipcRenderer.invoke('get-vysor-config'),
+  importVysorConfig: (): Promise<{ success: boolean; config?: VysorConfig; error?: string }> => ipcRenderer.invoke('import-vysor-config'),
+  saveVysorConfig: (jsonContent: string): Promise<{ success: boolean; config?: VysorConfig; error?: string }> => ipcRenderer.invoke('save-vysor-config', jsonContent),
+  clearVysorConfig: (): Promise<{ success: boolean }> => ipcRenderer.invoke('clear-vysor-config')
 };
 
 contextBridge.exposeInMainWorld('electronAPI', electronAPI);

@@ -237,6 +237,10 @@ export class AdbService {
     this.sendShellCommand(deviceId, `input text "${escaped}"`);
   }
 
+  public runShellCommand(deviceId: string, shellCmd: string) {
+    this.sendShellCommand(deviceId, shellCmd);
+  }
+
   /**
    * Stream Screen with H.264 + FFmpeg MJPEG.
    * Uses auto-loop to overcome Android's 180s screenrecord limit.
