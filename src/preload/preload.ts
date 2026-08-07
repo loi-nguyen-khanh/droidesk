@@ -38,12 +38,32 @@ export const electronAPI = {
     ipcRenderer.invoke('stop-recording', { deviceId, saveDir }),
 
   openFileInFinder: (filePath: string) => ipcRenderer.send('open-file-in-finder', filePath),
+  openExternalLink: (url: string) => ipcRenderer.send('open-external-link', url),
 
   // Vysor Custom Config APIs
   getVysorConfig: (): Promise<{ success: boolean; config?: VysorConfig; error?: string }> => ipcRenderer.invoke('get-vysor-config'),
   importVysorConfig: (): Promise<{ success: boolean; config?: VysorConfig; error?: string }> => ipcRenderer.invoke('import-vysor-config'),
   saveVysorConfig: (jsonContent: string): Promise<{ success: boolean; config?: VysorConfig; error?: string }> => ipcRenderer.invoke('save-vysor-config', jsonContent),
-  clearVysorConfig: (): Promise<{ success: boolean }> => ipcRenderer.invoke('clear-vysor-config')
+  clearVysorConfig: (): Promise<{ success: boolean }> => ipcRenderer.invoke('clear-vysor-config'),
+
+  // Google Drive APIs
+  getDriveStatus: (): Promise<{ isAuthenticated: boolean; hasClientSecret: boolean; userEmail?: string }> => ipcRenderer.invoke('get-drive-status'),
+  saveDriveClientCredentials: (clientId: string, clientSecret: string): Promise<{ isAuthenticated: boolean; hasClientSecret: boolean }> =>
+    ipcRenderer.invoke('save-drive-client-credentials', { clientId, clientSecret }),
+  startDriveAuth: (): Promise<{ authUrl: string }> => ipcRenderer.invoke('start-drive-auth'),
+  logoutDrive: (): Promise<{ isAuthenticated: boolean; hasClientSecret: boolean }> => ipcRenderer.invoke('logout-drive'),
+  uploadToDrive: (localFolderPath: string, targetFolderName: string, parentDriveFolderUrlOrId?: string): Promise<{ success: boolean; shareUrl?: string; folderId?: string; error?: string }> =>
+    ipcRenderer.invoke('upload-to-drive', { localFolderPath, targetFolderName, parentDriveFolderUrlOrId }),
+  onDriveUploadProgress: (callback: (progress: any) => void) => {
+    const handler = (_: any, progress: any) => callback(progress);
+    ipcRenderer.on('drive-upload-progress', handler);
+    return () => ipcRenderer.removeListener('drive-upload-progress', handler);
+  },
+  onDriveAuthSuccess: (callback: (status: any) => void) => {
+    const handler = (_: any, status: any) => callback(status);
+    ipcRenderer.on('drive-auth-success', handler);
+    return () => ipcRenderer.removeListener('drive-auth-success', handler);
+  }
 };
 
 contextBridge.exposeInMainWorld('electronAPI', electronAPI);

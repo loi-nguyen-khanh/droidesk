@@ -5,6 +5,7 @@ import { LogcatViewer } from './components/LogcatViewer';
 import { RecorderControl } from './components/RecorderControl';
 import { VysorConfigModal } from './components/VysorConfigModal';
 import { AboutModal } from './components/AboutModal';
+import { DriveUploadModal } from './components/DriveUploadModal';
 import { AdbDevice, VysorConfig } from '../types';
 
 export const App: React.FC = () => {
@@ -16,6 +17,8 @@ export const App: React.FC = () => {
   const [vysorConfig, setVysorConfig] = useState<VysorConfig | null>(null);
   const [isVysorModalOpen, setIsVysorModalOpen] = useState(false);
   const [isAboutModalOpen, setIsAboutModalOpen] = useState(false);
+  const [isDriveModalOpen, setIsDriveModalOpen] = useState(false);
+  const [driveFolderPath, setDriveFolderPath] = useState<string | null>(null);
   const incomingLogsBufferRef = useRef<string[]>([]);
 
   // Load active Vysor config on startup
@@ -137,7 +140,13 @@ export const App: React.FC = () => {
 
         {/* Right Panel: Screen Recorder & Logcat Console */}
         <div className="flex-1 flex flex-col min-w-[500px]">
-          <RecorderControl device={selectedDevice} />
+          <RecorderControl
+            device={selectedDevice}
+            onOpenDriveUpload={(folderPath) => {
+              setDriveFolderPath(folderPath);
+              setIsDriveModalOpen(true);
+            }}
+          />
           <LogcatViewer
             logs={logs}
             onClearLogs={() => setLogs([])}
@@ -159,6 +168,13 @@ export const App: React.FC = () => {
       <AboutModal
         isOpen={isAboutModalOpen}
         onClose={() => setIsAboutModalOpen(false)}
+      />
+
+      {/* Google Drive Upload Modal */}
+      <DriveUploadModal
+        isOpen={isDriveModalOpen}
+        onClose={() => setIsDriveModalOpen(false)}
+        localFolderPath={driveFolderPath}
       />
     </div>
   );

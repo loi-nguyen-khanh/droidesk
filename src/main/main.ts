@@ -143,6 +143,42 @@ ipcMain.handle('stop-recording', async (_, { deviceId }: { deviceId: string }) =
   return await adbService.stopRecording(deviceId);
 });
 
+import { DriveService } from './driveService';
+
+const driveService = new DriveService();
+
+ipcMain.handle('get-drive-status', () => {
+  return driveService.getStatus();
+});
+
+ipcMain.handle('save-drive-client-credentials', (_, { clientId, clientSecret }) => {
+  driveService.saveClientCredentials(clientId, clientSecret);
+  return driveService.getStatus();
+});
+
+ipcMain.handle('start-drive-auth', async () => {
+  return await driveService.startAuthFlow(mainWindow || undefined);
+});
+
+ipcMain.handle('logout-drive', () => {
+  driveService.logout();
+  return driveService.getStatus();
+});
+
+ipcMain.on('open-external-link', (_, url: string) => {
+  if (url && (url.startsWith('http://') || url.startsWith('https://'))) {
+    shell.openExternal(url);
+  }
+});
+
+ipcMain.handle('upload-to-drive', async (_, { localFolderPath, targetFolderName, parentDriveFolderUrlOrId }) => {
+  return await driveService.uploadFolder(localFolderPath, targetFolderName, parentDriveFolderUrlOrId, (progress) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('drive-upload-progress', progress);
+    }
+  });
+});
+
 ipcMain.on('open-file-in-finder', (_, targetPath: string) => {
   if (fs.existsSync(targetPath)) {
     const stat = fs.statSync(targetPath);

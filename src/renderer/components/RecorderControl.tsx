@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { Video, Square, Folder, CheckCircle, AlertTriangle, Mic, FileText, Settings2, ShieldCheck, ShieldAlert, ExternalLink } from 'lucide-react';
+import { Video, Square, Folder, CheckCircle, AlertTriangle, Mic, FileText, Settings2, ShieldCheck, ShieldAlert, ExternalLink, CloudUpload } from 'lucide-react';
 import { AdbDevice, RecordingOptions, RecordingResult } from '../../types';
 
 interface RecorderControlProps {
   device: AdbDevice | null;
+  onOpenDriveUpload?: (folderPath: string) => void;
 }
 
-export const RecorderControl: React.FC<RecorderControlProps> = ({ device }) => {
+export const RecorderControl: React.FC<RecorderControlProps> = ({ device, onOpenDriveUpload }) => {
   const [isRecording, setIsRecording] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [lastResult, setLastResult] = useState<RecordingResult | null>(null);
@@ -88,6 +89,10 @@ export const RecorderControl: React.FC<RecorderControlProps> = ({ device }) => {
 
       if (res.success) {
         setLastResult(res);
+        const folder = res.folderPath || (res.videoPath ? res.videoPath.substring(0, res.videoPath.lastIndexOf('/')) : null);
+        if (folder) {
+          onOpenDriveUpload?.(folder);
+        }
       } else {
         setErrorMsg(res.error || 'Failed to stop or save recording');
       }
@@ -238,6 +243,17 @@ export const RecorderControl: React.FC<RecorderControlProps> = ({ device }) => {
             >
               <Folder className="w-3.5 h-3.5" />
               Show in Finder
+            </button>
+
+            <button
+              onClick={() => {
+                const folder = lastResult.folderPath || (lastResult.videoPath ? lastResult.videoPath.substring(0, lastResult.videoPath.lastIndexOf('/')) : null);
+                if (folder) onOpenDriveUpload?.(folder);
+              }}
+              className="bg-blue-600 hover:bg-blue-500 text-white text-[11px] px-2.5 py-1 rounded flex items-center gap-1 font-medium cursor-pointer transition-colors shadow-sm"
+            >
+              <CloudUpload className="w-3.5 h-3.5" />
+              <span>Upload to Drive</span>
             </button>
           </div>
         )}

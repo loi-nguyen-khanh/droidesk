@@ -29,11 +29,20 @@ declare global {
       stopRecording: (deviceId: string, saveDir?: string) => Promise<RecordingResult>;
 
       openFileInFinder: (filePath: string) => void;
+      openExternalLink: (url: string) => void;
 
       getVysorConfig: () => Promise<{ success: boolean; config?: VysorConfig; error?: string }>;
       importVysorConfig: () => Promise<{ success: boolean; config?: VysorConfig; error?: string }>;
       saveVysorConfig: (jsonContent: string) => Promise<{ success: boolean; config?: VysorConfig; error?: string }>;
       clearVysorConfig: () => Promise<{ success: boolean }>;
+
+      getDriveStatus: () => Promise<{ isAuthenticated: boolean; hasClientSecret: boolean; userEmail?: string }>;
+      saveDriveClientCredentials: (clientId: string, clientSecret: string) => Promise<{ isAuthenticated: boolean; hasClientSecret: boolean }>;
+      startDriveAuth: () => Promise<{ authUrl: string }>;
+      logoutDrive: () => Promise<{ isAuthenticated: boolean; hasClientSecret: boolean }>;
+      uploadToDrive: (localFolderPath: string, targetFolderName: string, parentDriveFolderUrlOrId?: string) => Promise<{ success: boolean; shareUrl?: string; folderId?: string; error?: string }>;
+      onDriveUploadProgress: (callback: (progress: any) => void) => () => void;
+      onDriveAuthSuccess: (callback: (status: any) => void) => () => void;
     };
   }
 }
