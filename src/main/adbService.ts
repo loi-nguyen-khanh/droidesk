@@ -136,21 +136,105 @@ export class AdbService {
     });
   }
 
+  /**
+   * Persistent ADB shell for fast input commands.
+   * Uses sendevent to write directly to the Linux input device (/dev/input/event0)
+   * instead of the slow `input tap` Java VM (~2.7s → ~0.1s with persistent shell).
+   *
+   * Touchscreen device: gslX680 at /dev/input/event0
+   * ABS_MT_TRACKING_ID = 0x39 (57), ABS_MT_POSITION_X = 0x35 (53),
+   * ABS_MT_POSITION_Y = 0x36 (54), ABS_MT_TOUCH_MAJOR = 0x30 (48)
+   * EV_ABS = 3, EV_SYN = 0
+   */
+  private inputShellProcess: ChildProcess | null = null;
+  private inputShellDeviceId: string | null = null;
+  private static readonly INPUT_DEV = '/dev/input/event0';
+
+  private ensureInputShell(deviceId: string) {
+    if (this.inputShellProcess && this.inputShellDeviceId === deviceId) {
+      return;
+    }
+
+    if (this.inputShellProcess) {
+      this.inputShellProcess.kill('SIGKILL');
+      this.inputShellProcess = null;
+    }
+
+    this.inputShellDeviceId = deviceId;
+    this.inputShellProcess = spawn(this.adbPath, ['-s', deviceId, 'shell']);
+    this.inputShellProcess.on('error', () => {
+      this.inputShellProcess = null;
+    });
+    this.inputShellProcess.on('close', () => {
+      this.inputShellProcess = null;
+    });
+    this.inputShellProcess.stdin?.on('error', () => {});
+    this.inputShellProcess.stdout?.on('data', () => {});
+    this.inputShellProcess.stderr?.on('data', () => {});
+  }
+
+  private sendShellCommand(deviceId: string, cmd: string) {
+    this.ensureInputShell(deviceId);
+    try {
+      this.inputShellProcess?.stdin?.write(cmd + '\n');
+    } catch (e) {
+      this.inputShellProcess = null;
+    }
+  }
+
   public sendTap(deviceId: string, x: number, y: number) {
-    exec(`"${this.adbPath}" -s ${deviceId} shell input tap ${Math.round(x)} ${Math.round(y)}`);
+    const d = AdbService.INPUT_DEV;
+    const ix = Math.round(x);
+    const iy = Math.round(y);
+    // Batch all sendevent calls into a single shell command (finger down + sync + finger up + sync)
+    const cmd = [
+      `sendevent ${d} 3 57 0`,       // ABS_MT_TRACKING_ID = 0
+      `sendevent ${d} 3 53 ${ix}`,   // ABS_MT_POSITION_X
+      `sendevent ${d} 3 54 ${iy}`,   // ABS_MT_POSITION_Y
+      `sendevent ${d} 3 48 1`,       // ABS_MT_TOUCH_MAJOR = 1
+      `sendevent ${d} 0 0 0`,        // SYN_REPORT (finger down)
+      `sendevent ${d} 3 57 4294967295`, // ABS_MT_TRACKING_ID = -1
+      `sendevent ${d} 0 0 0`,        // SYN_REPORT (finger up)
+    ].join(' && ');
+    this.sendShellCommand(deviceId, cmd);
   }
 
   public sendSwipe(deviceId: string, x1: number, y1: number, x2: number, y2: number, durationMs: number = 300) {
-    exec(`"${this.adbPath}" -s ${deviceId} shell input swipe ${Math.round(x1)} ${Math.round(y1)} ${Math.round(x2)} ${Math.round(y2)} ${durationMs}`);
+    const d = AdbService.INPUT_DEV;
+    const steps = Math.max(Math.round(durationMs / 16), 5); // ~60fps steps
+    const cmds: string[] = [];
+
+    // Finger down at start position
+    cmds.push(`sendevent ${d} 3 57 0`);
+    cmds.push(`sendevent ${d} 3 53 ${Math.round(x1)}`);
+    cmds.push(`sendevent ${d} 3 54 ${Math.round(y1)}`);
+    cmds.push(`sendevent ${d} 3 48 1`);
+    cmds.push(`sendevent ${d} 0 0 0`);
+
+    // Intermediate move points
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const cx = Math.round(x1 + (x2 - x1) * t);
+      const cy = Math.round(y1 + (y2 - y1) * t);
+      cmds.push(`sendevent ${d} 3 53 ${cx}`);
+      cmds.push(`sendevent ${d} 3 54 ${cy}`);
+      cmds.push(`sendevent ${d} 0 0 0`);
+    }
+
+    // Finger up
+    cmds.push(`sendevent ${d} 3 57 4294967295`);
+    cmds.push(`sendevent ${d} 0 0 0`);
+
+    this.sendShellCommand(deviceId, cmds.join(' && '));
   }
 
   public sendKey(deviceId: string, keycode: string) {
-    exec(`"${this.adbPath}" -s ${deviceId} shell input keyevent ${keycode}`);
+    this.sendShellCommand(deviceId, `input keyevent ${keycode}`);
   }
 
   public sendText(deviceId: string, text: string) {
     const escaped = text.replace(/"/g, '\\"').replace(/\s/g, '%s');
-    exec(`"${this.adbPath}" -s ${deviceId} shell input text "${escaped}"`);
+    this.sendShellCommand(deviceId, `input text "${escaped}"`);
   }
 
   /**

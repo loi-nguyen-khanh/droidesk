@@ -16,7 +16,7 @@ export const RecorderControl: React.FC<RecorderControlProps> = ({ device }) => {
 
   // Recording options state
   const [options, setOptions] = useState<RecordingOptions>({
-    recordLaptopMic: false,
+    recordLaptopMic: true,
     autoExportLogcat: true
   });
 
