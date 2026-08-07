@@ -58,7 +58,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       <div className="flex items-center gap-3 pl-16">
         <div className="flex items-center gap-2 bg-[#2d2d2d] px-3 py-1.5 rounded-lg border border-[#3d3d3d]">
           <Cpu className="w-4 h-4 text-emerald-400" />
-          <span className="text-sm font-semibold text-gray-200">Android Support Studio</span>
+          <span className="text-sm font-semibold text-gray-200">DroidDesk</span>
         </div>
       </div>
 

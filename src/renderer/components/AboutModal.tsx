@@ -19,7 +19,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({ isOpen, onClose }) => {
               <Cpu className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-gray-100">About Android Support Studio</h2>
+              <h2 className="text-sm font-semibold text-gray-100">About DroidDesk</h2>
               <span className="text-[11px] text-emerald-400 font-mono font-medium">Version 1.0.0</span>
             </div>
           </div>
