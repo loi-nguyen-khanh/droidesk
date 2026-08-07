@@ -4,6 +4,7 @@ import { ScreenMirror } from './components/ScreenMirror';
 import { LogcatViewer } from './components/LogcatViewer';
 import { RecorderControl } from './components/RecorderControl';
 import { VysorConfigModal } from './components/VysorConfigModal';
+import { AboutModal } from './components/AboutModal';
 import { AdbDevice, VysorConfig } from '../types';
 
 export const App: React.FC = () => {
@@ -14,6 +15,7 @@ export const App: React.FC = () => {
   const [logcatEnabled, setLogcatEnabled] = useState(true);
   const [vysorConfig, setVysorConfig] = useState<VysorConfig | null>(null);
   const [isVysorModalOpen, setIsVysorModalOpen] = useState(false);
+  const [isAboutModalOpen, setIsAboutModalOpen] = useState(false);
   const incomingLogsBufferRef = useRef<string[]>([]);
 
   // Load active Vysor config on startup
@@ -121,6 +123,7 @@ export const App: React.FC = () => {
         onConnectWifi={handleConnectWifi}
         vysorConfig={vysorConfig}
         onOpenVysorModal={() => setIsVysorModalOpen(true)}
+        onOpenAboutModal={() => setIsAboutModalOpen(true)}
       />
 
       {/* Main Content Workspace */}
@@ -150,6 +153,12 @@ export const App: React.FC = () => {
         onClose={() => setIsVysorModalOpen(false)}
         config={vysorConfig}
         onConfigChange={(newConfig) => setVysorConfig(newConfig)}
+      />
+
+      {/* Help / About Modal */}
+      <AboutModal
+        isOpen={isAboutModalOpen}
+        onClose={() => setIsAboutModalOpen(false)}
       />
     </div>
   );

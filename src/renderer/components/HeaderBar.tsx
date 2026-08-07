@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Smartphone, RefreshCw, Wifi, Cpu, AlertCircle, CheckCircle2, Sliders } from 'lucide-react';
+import { Smartphone, RefreshCw, Wifi, Cpu, AlertCircle, CheckCircle2, Sliders, HelpCircle } from 'lucide-react';
 import { AdbDevice, VysorConfig } from '../../types';
 
 interface HeaderBarProps {
@@ -10,6 +10,7 @@ interface HeaderBarProps {
   onConnectWifi: (ipPort: string) => Promise<boolean>;
   vysorConfig: VysorConfig | null;
   onOpenVysorModal: () => void;
+  onOpenAboutModal: () => void;
 }
 
 export const HeaderBar: React.FC<HeaderBarProps> = ({
@@ -19,7 +20,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onRefreshDevices,
   onConnectWifi,
   vysorConfig,
-  onOpenVysorModal
+  onOpenVysorModal,
+  onOpenAboutModal
 }) => {
   const [showWifiModal, setShowWifiModal] = useState(false);
   const [wifiIp, setWifiIp] = useState('');
@@ -60,7 +62,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         </div>
       </div>
 
-      {/* Center: Device Selector & Wireless & Config Buttons */}
+      {/* Center: Device Selector & Wireless & Config & Help Buttons */}
       <div className="flex items-center gap-2 no-drag">
         <Smartphone className="w-4 h-4 text-gray-400" />
         <select
@@ -98,7 +100,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
         <button
           onClick={onOpenVysorModal}
-          title="Customize Vysor JSON Config"
+          title="Customize JSON Config"
           className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
             vysorConfig
               ? 'bg-indigo-950/70 border-indigo-700 text-indigo-300 hover:bg-indigo-900/80'
@@ -115,8 +117,16 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         </button>
       </div>
 
-      {/* Right Spacer */}
-      <div className="w-20" />
+      {/* Far Right: Help / About Info Button */}
+      <div className="flex items-center no-drag pr-1">
+        <button
+          onClick={onOpenAboutModal}
+          title="Help / About App Information"
+          className="p-2 bg-[#2a2a2a] hover:bg-[#353535] text-gray-300 rounded-lg border border-[#3d3d3d] transition-colors cursor-pointer flex items-center gap-1 text-xs"
+        >
+          <HelpCircle className="w-4 h-4 text-emerald-400" />
+        </button>
+      </div>
 
       {/* Wireless ADB Modal */}
       {showWifiModal && (
