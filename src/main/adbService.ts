@@ -2,6 +2,7 @@ import { spawn, exec, ChildProcess } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
+import zlib from 'zlib';
 import { BrowserWindow } from 'electron';
 import { AdbDevice, RecordingOptions, RecordingResult } from '../types';
 import { buildAndroidStudioLogcatJson } from './logcatUtils';
@@ -563,7 +564,7 @@ export class AdbService {
     const rawVideoPath = path.join(sessionFolder, 'raw_video.mp4');
     const rawAudioPath = path.join(sessionFolder, 'raw_audio.aac');
     const finalVideoPath = path.join(sessionFolder, 'video.mp4');
-    const finalLogcatPath = path.join(sessionFolder, 'logcat.logcat');
+    const finalLogcatPath = path.join(sessionFolder, 'logcat.logcat.gz');
 
     // 1. Kill ADB screenrecord stream first
     if (this.recordStreamProcess) {
@@ -620,19 +621,22 @@ export class AdbService {
     const hasRawAudio = fs.existsSync(rawAudioPath) && fs.statSync(rawAudioPath).size > 100;
 
     const finishRecording = (): RecordingResult => {
-      // Export Logcat if requested
+      // Export Logcat if requested (compressed with Gzip)
       let exportedLogPath: string | undefined;
       if (this.recordingOptions.autoExportLogcat && this.recordingLogcatBuffer.length > 0) {
         try {
+          let rawContent: string;
           if (this.recordingOptions.logFormat === 'json') {
             const jsonObj = buildAndroidStudioLogcatJson(this.recordingLogcatBuffer);
-            fs.writeFileSync(finalLogcatPath, JSON.stringify(jsonObj, null, 2), 'utf-8');
+            rawContent = JSON.stringify(jsonObj, null, 2);
           } else {
-            fs.writeFileSync(finalLogcatPath, this.recordingLogcatBuffer.join('\n'), 'utf-8');
+            rawContent = this.recordingLogcatBuffer.join('\n');
           }
+          const compressedBuffer = zlib.gzipSync(Buffer.from(rawContent, 'utf-8'));
+          fs.writeFileSync(finalLogcatPath, compressedBuffer);
           exportedLogPath = finalLogcatPath;
         } catch (e) {
-          console.error('Failed to write logcat file:', e);
+          console.error('Failed to write compressed logcat file:', e);
         }
       }
 
