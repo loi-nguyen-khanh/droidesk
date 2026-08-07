@@ -17,7 +17,8 @@ export const RecorderControl: React.FC<RecorderControlProps> = ({ device }) => {
   // Recording options state
   const [options, setOptions] = useState<RecordingOptions>({
     recordLaptopMic: true,
-    autoExportLogcat: true
+    autoExportLogcat: true,
+    logFormat: 'text'
   });
 
   // Check Mac Mic permission status
@@ -196,17 +197,31 @@ export const RecorderControl: React.FC<RecorderControlProps> = ({ device }) => {
           </div>
 
           {/* Export Logcat Option */}
-          <label className="flex items-center gap-1.5 cursor-pointer hover:text-gray-100">
-            <input
-              type="checkbox"
-              checked={options.autoExportLogcat}
-              disabled={isRecording}
-              onChange={(e) => setOptions({ ...options, autoExportLogcat: e.target.checked })}
-              className="accent-blue-500 rounded cursor-pointer"
-            />
-            <FileText className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Export Logcat with video name</span>
-          </label>
+          <div className="flex items-center gap-2">
+            <label className="flex items-center gap-1.5 cursor-pointer hover:text-gray-100">
+              <input
+                type="checkbox"
+                checked={options.autoExportLogcat}
+                disabled={isRecording}
+                onChange={(e) => setOptions({ ...options, autoExportLogcat: e.target.checked })}
+                className="accent-blue-500 rounded cursor-pointer"
+              />
+              <FileText className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Export Logcat</span>
+            </label>
+
+            {options.autoExportLogcat && (
+              <select
+                value={options.logFormat || 'text'}
+                disabled={isRecording}
+                onChange={(e) => setOptions({ ...options, logFormat: e.target.value as 'text' | 'json' })}
+                className="bg-[#141414] text-gray-200 text-[11px] px-2 py-0.5 rounded border border-[#333333] focus:outline-none focus:border-indigo-500 cursor-pointer font-medium"
+              >
+                <option value="text">TEXT</option>
+                <option value="json">JSON</option>
+              </select>
+            )}
+          </div>
         </div>
 
         {/* Saved Session Folder Result Banner */}

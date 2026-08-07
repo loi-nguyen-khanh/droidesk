@@ -23,6 +23,7 @@ export interface LogcatEntry {
 export interface RecordingOptions {
   recordLaptopMic: boolean;
   autoExportLogcat: boolean;
+  logFormat?: 'text' | 'json';
 }
 
 export interface RecordingResult {

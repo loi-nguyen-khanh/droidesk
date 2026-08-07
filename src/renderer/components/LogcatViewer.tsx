@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
-import { Search, Trash2, Download, Pause, Play, Filter, Radio, HardDrive, Folder } from 'lucide-react';
+import { Search, Trash2, Download, Pause, Play, Filter, Radio, HardDrive, Folder, FileText } from 'lucide-react';
 import { LogcatEntry } from '../../types';
+import { buildAndroidStudioLogcatJson } from '../../main/logcatUtils';
 
 interface LogcatViewerProps {
   logs: string[];
@@ -16,10 +17,11 @@ export const LogcatViewer: React.FC<LogcatViewerProps> = ({ logs, onClearLogs, l
   const logContainerRef = useRef<HTMLDivElement>(null);
   const [logToFileActive, setLogToFileActive] = useState(false);
   const [logFilePath, setLogFilePath] = useState<string | null>(null);
+  const [logFormat, setLogFormat] = useState<'text' | 'json'>('text');
 
   const handleToggleLogToFile = async () => {
     if (!logToFileActive) {
-      const res = await window.electronAPI.startLogToFile();
+      const res = await window.electronAPI.startLogToFile(logFormat);
       if (res.success) {
         setLogToFileActive(true);
         setLogFilePath(res.filePath);
@@ -45,7 +47,7 @@ export const LogcatViewer: React.FC<LogcatViewerProps> = ({ logs, onClearLogs, l
           time: match[1],
           pid: match[2],
           tid: match[3],
-          level: match[4] as 'V' | 'D' | 'I' | 'W' | 'E' | 'F',
+          level: match[4] as LogcatEntry['level'],
           tag: match[5].trim(),
           message: match[6],
           raw: line
@@ -57,7 +59,7 @@ export const LogcatViewer: React.FC<LogcatViewerProps> = ({ logs, onClearLogs, l
         time: '',
         pid: '',
         tid: '',
-        level: 'I' as const,
+        level: 'I',
         tag: 'System',
         message: line,
         raw: line
@@ -67,15 +69,12 @@ export const LogcatViewer: React.FC<LogcatViewerProps> = ({ logs, onClearLogs, l
 
   // Filter logs by level & search query
   const filteredLogs = useMemo(() => {
-    if (selectedLevel === 'ALL' && !filterText.trim()) {
-      return parsedLogs;
-    }
-    const query = filterText.toLowerCase().trim();
     return parsedLogs.filter((item) => {
       if (selectedLevel !== 'ALL' && item.level !== selectedLevel) {
         return false;
       }
-      if (query) {
+      if (filterText.trim()) {
+        const query = filterText.toLowerCase();
         return (
           item.message.toLowerCase().includes(query) ||
           item.tag.toLowerCase().includes(query) ||
@@ -93,14 +92,23 @@ export const LogcatViewer: React.FC<LogcatViewerProps> = ({ logs, onClearLogs, l
     }
   }, [filteredLogs, autoScroll]);
 
-  // Export logcat to file
+  // Export logcat to file (Plain Text .logcat or Android Studio JSON .json)
   const handleExport = () => {
-    const textContent = filteredLogs.map((l) => l.raw).join('\n');
-    const blob = new Blob([textContent], { type: 'text/plain;charset=utf-8' });
+    const isJson = logFormat === 'json';
+    let fileContent: string;
+    if (isJson) {
+      const rawLines = filteredLogs.map((l) => l.raw);
+      const jsonObj = buildAndroidStudioLogcatJson(rawLines);
+      fileContent = JSON.stringify(jsonObj, null, 2);
+    } else {
+      fileContent = filteredLogs.map((l) => l.raw).join('\n');
+    }
+
+    const blob = new Blob([fileContent], { type: isJson ? 'application/json' : 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `logcat_${new Date().toISOString().replace(/[:.]/g, '-')}.log`;
+    a.download = `logcat_${new Date().toISOString().replace(/[:.]/g, '-')}.logcat`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -126,7 +134,7 @@ export const LogcatViewer: React.FC<LogcatViewerProps> = ({ logs, onClearLogs, l
   return (
     <div className="flex-1 flex flex-col bg-[#141414] overflow-hidden">
       {/* Logcat Header Controls */}
-      <div className="p-3 bg-[#1e1e1e] border-b border-[#2d2d2d] flex items-center justify-between gap-3">
+      <div className="p-3 bg-[#1e1e1e] border-b border-[#2d2d2d] flex items-center justify-between gap-2.5">
         {/* Search Input */}
         <div className="flex-1 relative">
           <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-2.5" />
@@ -139,13 +147,26 @@ export const LogcatViewer: React.FC<LogcatViewerProps> = ({ logs, onClearLogs, l
           />
         </div>
 
+        {/* Format Switcher Dropdown */}
+        <div className="flex items-center gap-1.5">
+          <FileText className="w-3.5 h-3.5 text-gray-400 shrink-0" />
+          <select
+            value={logFormat}
+            onChange={(e) => setLogFormat(e.target.value as 'text' | 'json')}
+            className="bg-[#141414] text-gray-200 text-xs px-2 py-1.5 rounded-lg border border-[#333333] focus:outline-none focus:border-indigo-500 font-medium cursor-pointer"
+          >
+            <option value="text">TEXT</option>
+            <option value="json">JSON</option>
+          </select>
+        </div>
+
         {/* Level Filter */}
         <div className="flex items-center gap-1.5">
-          <Filter className="w-3.5 h-3.5 text-gray-400" />
+          <Filter className="w-3.5 h-3.5 text-gray-400 shrink-0" />
           <select
             value={selectedLevel}
             onChange={(e) => setSelectedLevel(e.target.value)}
-            className="bg-[#141414] text-gray-200 text-xs px-2.5 py-1.5 rounded-lg border border-[#333333] focus:outline-none focus:border-blue-500"
+            className="bg-[#141414] text-gray-200 text-xs px-2 py-1.5 rounded-lg border border-[#333333] focus:outline-none focus:border-blue-500 cursor-pointer"
           >
             <option value="ALL">All Levels</option>
             <option value="V">Verbose (V)</option>
@@ -215,7 +236,7 @@ export const LogcatViewer: React.FC<LogcatViewerProps> = ({ logs, onClearLogs, l
 
           <button
             onClick={handleExport}
-            title="Export current visible logcat to .log file"
+            title="Export current visible logcat to .logcat file"
             className="flex items-center gap-1 px-2.5 py-1.5 bg-[#141414] hover:bg-[#282828] text-gray-300 text-xs font-medium rounded-lg border border-[#333333] transition-colors"
           >
             <Download className="w-3.5 h-3.5" />

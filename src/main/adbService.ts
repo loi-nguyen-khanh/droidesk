@@ -4,6 +4,7 @@ import path from 'path';
 import os from 'os';
 import { BrowserWindow } from 'electron';
 import { AdbDevice, RecordingOptions, RecordingResult } from '../types';
+import { buildAndroidStudioLogcatJson } from './logcatUtils';
 
 export class AdbService {
   private adbPath: string = '';
@@ -358,6 +359,8 @@ export class AdbService {
   }
   private logToFileStream: fs.WriteStream | null = null;
   private logToFilePath: string | null = null;
+  private logToFileFormat: 'text' | 'json' = 'text';
+  private logToFileBuffer: string[] = [];
 
   public startLogcat(deviceId: string, window: BrowserWindow) {
     this.stopLogcat();
@@ -380,7 +383,11 @@ export class AdbService {
 
         // Write to log file if active
         if (this.logToFileStream) {
-          this.logToFileStream.write(lines.join('\n') + '\n');
+          if (this.logToFileFormat === 'text') {
+            this.logToFileStream.write(lines.join('\n') + '\n');
+          } else {
+            this.logToFileBuffer.push(...lines);
+          }
         }
 
         try {
@@ -405,10 +412,12 @@ export class AdbService {
     }
   }
 
-  public startLogToFile(): { success: boolean; filePath: string } {
+  public startLogToFile(format: 'text' | 'json' = 'text'): { success: boolean; filePath: string } {
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
     const downloadsDir = path.join(os.homedir(), 'Downloads');
-    this.logToFilePath = path.join(downloadsDir, `logcat_${timestamp}.log`);
+    this.logToFileFormat = format;
+    this.logToFileBuffer = [];
+    this.logToFilePath = path.join(downloadsDir, `logcat_${timestamp}.logcat`);
 
     try {
       this.logToFileStream = fs.createWriteStream(this.logToFilePath, { flags: 'a' });
@@ -422,10 +431,15 @@ export class AdbService {
   public stopLogToFile(): { filePath: string | null } {
     const filePath = this.logToFilePath;
     if (this.logToFileStream) {
+      if (this.logToFileFormat === 'json') {
+        const jsonObj = buildAndroidStudioLogcatJson(this.logToFileBuffer);
+        this.logToFileStream.write(JSON.stringify(jsonObj, null, 2));
+      }
       this.logToFileStream.end();
       this.logToFileStream = null;
     }
     this.logToFilePath = null;
+    this.logToFileBuffer = [];
     return { filePath };
   }
 
@@ -549,7 +563,7 @@ export class AdbService {
     const rawVideoPath = path.join(sessionFolder, 'raw_video.mp4');
     const rawAudioPath = path.join(sessionFolder, 'raw_audio.aac');
     const finalVideoPath = path.join(sessionFolder, 'video.mp4');
-    const finalLogcatPath = path.join(sessionFolder, 'logcat.log');
+    const finalLogcatPath = path.join(sessionFolder, 'logcat.logcat');
 
     // 1. Kill ADB screenrecord stream first
     if (this.recordStreamProcess) {
@@ -610,7 +624,12 @@ export class AdbService {
       let exportedLogPath: string | undefined;
       if (this.recordingOptions.autoExportLogcat && this.recordingLogcatBuffer.length > 0) {
         try {
-          fs.writeFileSync(finalLogcatPath, this.recordingLogcatBuffer.join('\n'), 'utf-8');
+          if (this.recordingOptions.logFormat === 'json') {
+            const jsonObj = buildAndroidStudioLogcatJson(this.recordingLogcatBuffer);
+            fs.writeFileSync(finalLogcatPath, JSON.stringify(jsonObj, null, 2), 'utf-8');
+          } else {
+            fs.writeFileSync(finalLogcatPath, this.recordingLogcatBuffer.join('\n'), 'utf-8');
+          }
           exportedLogPath = finalLogcatPath;
         } catch (e) {
           console.error('Failed to write logcat file:', e);

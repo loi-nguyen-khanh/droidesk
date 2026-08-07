@@ -126,8 +126,8 @@ ipcMain.on('stop-logcat', () => {
   adbService.stopLogcat();
 });
 
-ipcMain.handle('start-log-to-file', async () => {
-  return adbService.startLogToFile();
+ipcMain.handle('start-log-to-file', async (_, format?: 'text' | 'json') => {
+  return adbService.startLogToFile(format);
 });
 
 ipcMain.handle('stop-log-to-file', async () => {
