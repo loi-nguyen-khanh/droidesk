@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
-import { Search, Trash2, Download, Pause, Play, Filter, Radio } from 'lucide-react';
+import { Search, Trash2, Download, Pause, Play, Filter, Radio, HardDrive, Folder } from 'lucide-react';
 import { LogcatEntry } from '../../types';
 
 interface LogcatViewerProps {
@@ -14,6 +14,24 @@ export const LogcatViewer: React.FC<LogcatViewerProps> = ({ logs, onClearLogs, l
   const [selectedLevel, setSelectedLevel] = useState<string>('ALL');
   const [autoScroll, setAutoScroll] = useState(true);
   const logContainerRef = useRef<HTMLDivElement>(null);
+  const [logToFileActive, setLogToFileActive] = useState(false);
+  const [logFilePath, setLogFilePath] = useState<string | null>(null);
+
+  const handleToggleLogToFile = async () => {
+    if (!logToFileActive) {
+      const res = await window.electronAPI.startLogToFile();
+      if (res.success) {
+        setLogToFileActive(true);
+        setLogFilePath(res.filePath);
+      }
+    } else {
+      const res = await window.electronAPI.stopLogToFile();
+      setLogToFileActive(false);
+      if (res.filePath) {
+        setLogFilePath(res.filePath);
+      }
+    }
+  };
 
   // Fast single-pass parsing of logcat lines
   const parsedLogs = useMemo<LogcatEntry[]>(() => {
@@ -87,6 +105,8 @@ export const LogcatViewer: React.FC<LogcatViewerProps> = ({ logs, onClearLogs, l
     URL.revokeObjectURL(url);
   };
 
+  const logFileName = logFilePath ? logFilePath.split('/').pop() : null;
+
   const getLevelColor = (level: string) => {
     switch (level) {
       case 'E':
@@ -152,6 +172,30 @@ export const LogcatViewer: React.FC<LogcatViewerProps> = ({ logs, onClearLogs, l
           </button>
 
           <button
+            onClick={handleToggleLogToFile}
+            title={logToFileActive ? 'Stop logging to file' : 'Start continuous log to file (Android Studio style)'}
+            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+              logToFileActive
+                ? 'bg-orange-600/20 text-orange-400 border-orange-800 hover:bg-orange-600/30'
+                : 'bg-[#141414] text-gray-400 border-[#333333] hover:text-gray-200 hover:bg-[#282828]'
+            }`}
+          >
+            <HardDrive className={`w-3.5 h-3.5 ${logToFileActive ? 'animate-pulse' : ''}`} />
+            <span>{logToFileActive ? 'Saving...' : 'Log to File'}</span>
+          </button>
+
+          {logFilePath && (
+            <button
+              onClick={() => window.electronAPI.openFileInFinder(logFilePath!)}
+              title={logFilePath}
+              className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium bg-[#1a1a1a] text-gray-400 border border-[#333] hover:text-gray-200 cursor-pointer truncate max-w-[150px]"
+            >
+              <Folder className="w-3 h-3 shrink-0" />
+              <span className="truncate">{logFileName}</span>
+            </button>
+          )}
+
+          <button
             onClick={() => setAutoScroll(!autoScroll)}
             title={autoScroll ? 'Pause Auto Scroll' : 'Resume Auto Scroll'}
             className={`p-1.5 rounded-lg border border-[#333333] transition-colors ${
@@ -171,7 +215,7 @@ export const LogcatViewer: React.FC<LogcatViewerProps> = ({ logs, onClearLogs, l
 
           <button
             onClick={handleExport}
-            title="Export Logcat to .log File"
+            title="Export current visible logcat to .log file"
             className="flex items-center gap-1 px-2.5 py-1.5 bg-[#141414] hover:bg-[#282828] text-gray-300 text-xs font-medium rounded-lg border border-[#333333] transition-colors"
           >
             <Download className="w-3.5 h-3.5" />

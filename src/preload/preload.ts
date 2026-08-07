@@ -28,6 +28,9 @@ export const electronAPI = {
     return () => ipcRenderer.removeListener('logcat-data', handler);
   },
 
+  startLogToFile: (): Promise<{ success: boolean; filePath: string }> => ipcRenderer.invoke('start-log-to-file'),
+  stopLogToFile: (): Promise<{ filePath: string | null }> => ipcRenderer.invoke('stop-log-to-file'),
+
   startRecording: (deviceId: string, options: RecordingOptions): Promise<{ success: boolean; message: string }> =>
     ipcRenderer.invoke('start-recording', { deviceId, options }),
   stopRecording: (deviceId: string, saveDir?: string): Promise<RecordingResult> =>

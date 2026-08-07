@@ -352,6 +352,8 @@ export class AdbService {
       this.ffmpegStreamProcess = null;
     }
   }
+  private logToFileStream: fs.WriteStream | null = null;
+  private logToFilePath: string | null = null;
 
   public startLogcat(deviceId: string, window: BrowserWindow) {
     this.stopLogcat();
@@ -371,6 +373,12 @@ export class AdbService {
         if (this.isRecordingActive) {
           this.recordingLogcatBuffer.push(...lines);
         }
+
+        // Write to log file if active
+        if (this.logToFileStream) {
+          this.logToFileStream.write(lines.join('\n') + '\n');
+        }
+
         try {
           if (window && !window.isDestroyed() && !window.webContents.isDestroyed()) {
             window.webContents.send('logcat-data', lines);
@@ -391,6 +399,30 @@ export class AdbService {
       this.logcatProcess.kill('SIGTERM');
       this.logcatProcess = null;
     }
+  }
+
+  public startLogToFile(): { success: boolean; filePath: string } {
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const downloadsDir = path.join(os.homedir(), 'Downloads');
+    this.logToFilePath = path.join(downloadsDir, `logcat_${timestamp}.log`);
+
+    try {
+      this.logToFileStream = fs.createWriteStream(this.logToFilePath, { flags: 'a' });
+      return { success: true, filePath: this.logToFilePath };
+    } catch (e) {
+      console.error('Failed to start log-to-file:', e);
+      return { success: false, filePath: '' };
+    }
+  }
+
+  public stopLogToFile(): { filePath: string | null } {
+    const filePath = this.logToFilePath;
+    if (this.logToFileStream) {
+      this.logToFileStream.end();
+      this.logToFileStream = null;
+    }
+    this.logToFilePath = null;
+    return { filePath };
   }
 
   /**

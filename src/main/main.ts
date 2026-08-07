@@ -120,6 +120,14 @@ ipcMain.on('stop-logcat', () => {
   adbService.stopLogcat();
 });
 
+ipcMain.handle('start-log-to-file', async () => {
+  return adbService.startLogToFile();
+});
+
+ipcMain.handle('stop-log-to-file', async () => {
+  return adbService.stopLogToFile();
+});
+
 ipcMain.handle('start-recording', async (_, { deviceId, options }: { deviceId: string; options: RecordingOptions }) => {
   await checkMacPermissions();
   return await adbService.startRecording(deviceId, options);

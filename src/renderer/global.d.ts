@@ -21,6 +21,9 @@ declare global {
       stopLogcat: () => void;
       onLogcatData: (callback: (lines: string[]) => void) => () => void;
 
+      startLogToFile: () => Promise<{ success: boolean; filePath: string }>;
+      stopLogToFile: () => Promise<{ filePath: string | null }>;
+
       startRecording: (deviceId: string, options: RecordingOptions) => Promise<{ success: boolean; message: string }>;
       stopRecording: (deviceId: string, saveDir?: string) => Promise<RecordingResult>;
 
