@@ -86,7 +86,7 @@ export const VysorConfigModal: React.FC<VysorConfigModalProps> = ({
               <Sliders className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-gray-100">Customize Vysor Config</h2>
+              <h2 className="text-sm font-semibold text-gray-100">Customize Config</h2>
               <p className="text-xs text-gray-400">
                 Load custom navigation buttons, keyboard shortcuts, and themes
               </p>

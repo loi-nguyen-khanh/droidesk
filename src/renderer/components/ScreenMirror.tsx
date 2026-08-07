@@ -8,8 +8,24 @@ import {
   VolumeX,
   Send,
   Smartphone,
-  Terminal,
-  PlayCircle
+  UserCog,
+  Building2,
+  CheckCircle2,
+  CheckSquare,
+  PhoneCall,
+  Bell,
+  Headphones,
+  ChevronLeft,
+  Circle,
+  Menu,
+  Settings,
+  Wifi,
+  Camera,
+  Video as VideoIcon,
+  Maximize2,
+  RotateCw,
+  PlayCircle,
+  Terminal
 } from 'lucide-react';
 import { AdbDevice, VysorConfig, VysorNavButton } from '../../types';
 
@@ -18,6 +34,41 @@ interface ScreenMirrorProps {
   frameUrl: string | null;
   vysorConfig?: VysorConfig | null;
 }
+
+const renderVysorButtonIcon = (btn: VysorNavButton) => {
+  const cls = (btn.class || '').toLowerCase().trim();
+
+  if (cls === 'fa-user-cog' || cls.includes('user-cog')) return <UserCog className="w-5 h-5" />;
+  if (cls === 'fa-building' || cls.includes('building')) return <Building2 className="w-5 h-5" />;
+  if (cls === 'fa-check-circle' || cls.includes('check-circle')) return <CheckCircle2 className="w-5 h-5" />;
+  if (cls === 'fa-check-square' || cls.includes('check-square')) return <CheckSquare className="w-5 h-5" />;
+  if (cls === 'fa-home' || cls.includes('home')) return <Home className="w-5 h-5" />;
+  if (cls === 'fa-phone' || cls.includes('phone')) return <PhoneCall className="w-5 h-5" />;
+  if (cls === 'fa-concierge-bell' || cls.includes('bell') || cls.includes('concierge')) return <Bell className="w-5 h-5" />;
+  if (cls === 'fa-headset' || cls.includes('headset') || cls.includes('headphones')) return <Headphones className="w-5 h-5" />;
+  if (cls === 'fa-chevron-left' || cls.includes('chevron-left') || cls.includes('back')) return <ChevronLeft className="w-5 h-5" />;
+  if (cls === 'fa-circle' || cls.includes('circle')) return <Circle className="w-5 h-5" />;
+  if (cls === 'fa-bars' || cls.includes('bars') || cls.includes('menu')) return <Menu className="w-5 h-5" />;
+  if (cls === 'fa-cog' || cls.includes('cog') || cls.includes('settings')) return <Settings className="w-5 h-5" />;
+  if (cls === 'fa-wifi' || cls.includes('wifi')) return <Wifi className="w-5 h-5" />;
+  if (cls === 'fa-camera' || cls.includes('camera')) return <Camera className="w-5 h-5" />;
+  if (cls === 'fa-video' || cls.includes('video')) return <VideoIcon className="w-5 h-5" />;
+  if (cls === 'fa-expand' || cls.includes('expand')) return <Maximize2 className="w-5 h-5" />;
+  if (cls === 'fa-redo' || cls.includes('redo') || cls.includes('rotate')) return <RotateCw className="w-5 h-5" />;
+  if (cls === 'fa-power-off' || cls.includes('power')) return <Power className="w-5 h-5 text-red-400" />;
+
+  // Number or short text class like "9"
+  if (/^\d+$/.test(cls) || cls.length <= 2) {
+    return <span className="font-extrabold italic text-lg font-mono leading-none px-1">{btn.class}</span>;
+  }
+
+  // Shell command fallback vs standard fallback
+  if (typeof btn.event === 'object' && btn.event.shell) {
+    return <Terminal className="w-5 h-5 text-amber-400" />;
+  }
+
+  return <PlayCircle className="w-5 h-5" />;
+};
 
 export const ScreenMirror: React.FC<ScreenMirrorProps> = ({ device, frameUrl, vysorConfig }) => {
   const [inputText, setInputText] = useState('');
@@ -52,7 +103,6 @@ export const ScreenMirror: React.FC<ScreenMirrorProps> = ({ device, frameUrl, vy
     if (!keydownMap || !device) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't intercept when user is typing in input fields
       if (
         document.activeElement?.tagName === 'INPUT' ||
         document.activeElement?.tagName === 'TEXTAREA'
@@ -93,7 +143,6 @@ export const ScreenMirror: React.FC<ScreenMirrorProps> = ({ device, frameUrl, vy
   const handleMouseDown = (e: React.MouseEvent<HTMLImageElement>) => {
     if (!imgRef.current) return;
 
-    // Handle mouse button mappings (e.g. right click -> KEYCODE_BACK, middle click -> KEYCODE_HOME)
     const mousedownMap = vysorConfig?.android?.mousedown;
     if (mousedownMap && device) {
       const btnKey = e.button.toString();
@@ -117,7 +166,6 @@ export const ScreenMirror: React.FC<ScreenMirrorProps> = ({ device, frameUrl, vy
   const handleMouseUp = (e: React.MouseEvent<HTMLImageElement>) => {
     if (!imgRef.current || !dragStartRef.current || !device) return;
 
-    // Ignore right click if handled
     if (dragStartRef.current.button !== 0) {
       dragStartRef.current = null;
       return;
@@ -135,10 +183,8 @@ export const ScreenMirror: React.FC<ScreenMirrorProps> = ({ device, frameUrl, vy
     const dy = Math.abs(endY - startY);
 
     if (dx < 10 && dy < 10) {
-      // Tap gesture
       window.electronAPI.sendTap(device.id, startX, startY);
     } else {
-      // Swipe gesture
       window.electronAPI.sendSwipe(device.id, startX, startY, endX, endY, Math.max(duration, 200));
     }
 
@@ -162,10 +208,83 @@ export const ScreenMirror: React.FC<ScreenMirrorProps> = ({ device, frameUrl, vy
   return (
     <div
       ref={containerRef}
-      className="flex-1 bg-[#161616] flex flex-col border-r border-[#2d2d2d] relative overflow-hidden focus:outline-none"
+      className="flex-1 bg-[#141414] flex flex-col border-r border-[#2d2d2d] relative overflow-hidden focus:outline-none"
       tabIndex={0}
-      style={{ backgroundColor: vysorConfig?.backgroundColor || '#161616' }}
     >
+      {/* Top Controls Toolbar: Hardware Buttons & Text Input (Moved to Top) */}
+      <div className="p-2 bg-[#1e1e1e] border-b border-[#2d2d2d] flex flex-wrap items-center justify-between gap-3">
+        {/* Hardware Control Buttons */}
+        <div className="flex items-center gap-1">
+          <button
+            onClick={() => handleKey('4')}
+            title="Back"
+            className="p-1.5 hover:bg-[#2e2e2e] text-gray-300 rounded-lg transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </button>
+
+          <button
+            onClick={() => handleKey('3')}
+            title="Home"
+            className="p-1.5 hover:bg-[#2e2e2e] text-gray-300 rounded-lg transition-colors cursor-pointer"
+          >
+            <Home className="w-4 h-4" />
+          </button>
+
+          <button
+            onClick={() => handleKey('187')}
+            title="Recents"
+            className="p-1.5 hover:bg-[#2e2e2e] text-gray-300 rounded-lg transition-colors cursor-pointer"
+          >
+            <Square className="w-4 h-4" />
+          </button>
+
+          <div className="w-px h-4 bg-[#333333] mx-1" />
+
+          <button
+            onClick={() => handleKey('24')}
+            title="Volume Up"
+            className="p-1.5 hover:bg-[#2e2e2e] text-gray-300 rounded-lg transition-colors cursor-pointer"
+          >
+            <Volume2 className="w-4 h-4" />
+          </button>
+
+          <button
+            onClick={() => handleKey('25')}
+            title="Volume Down"
+            className="p-1.5 hover:bg-[#2e2e2e] text-gray-300 rounded-lg transition-colors cursor-pointer"
+          >
+            <VolumeX className="w-4 h-4" />
+          </button>
+
+          <button
+            onClick={() => handleKey('26')}
+            title="Power / Lock Screen"
+            className="p-1.5 hover:bg-[#2e2e2e] text-red-400 hover:text-red-300 rounded-lg transition-colors cursor-pointer"
+          >
+            <Power className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Text Input Injection Field */}
+        <form onSubmit={handleSendText} className="flex-1 min-w-[200px] flex items-center gap-2">
+          <input
+            type="text"
+            value={inputText}
+            onChange={(e) => setInputText(e.target.value)}
+            placeholder="Type text to send..."
+            className="flex-1 bg-[#141414] border border-[#333333] text-gray-200 text-xs px-3 py-1 rounded-lg focus:outline-none focus:border-indigo-500"
+          />
+          <button
+            type="submit"
+            className="px-3 py-1 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium rounded-lg flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+          >
+            <Send className="w-3 h-3" />
+            <span>Send</span>
+          </button>
+        </form>
+      </div>
+
       {/* Device Mirror Container */}
       <div className="flex-1 flex items-center justify-center p-4 relative overflow-hidden bg-radial-gradient">
         {frameUrl ? (
@@ -189,99 +308,21 @@ export const ScreenMirror: React.FC<ScreenMirrorProps> = ({ device, frameUrl, vy
         )}
       </div>
 
-      {/* Text Input Injection Toolbar */}
-      <div className="px-4 py-2 bg-[#202020] border-t border-[#2e2e2e] flex items-center gap-2">
-        <form onSubmit={handleSendText} className="flex-1 flex items-center gap-2">
-          <input
-            type="text"
-            value={inputText}
-            onChange={(e) => setInputText(e.target.value)}
-            placeholder="Type text to send to device..."
-            className="flex-1 bg-[#151515] border border-[#333333] text-gray-200 text-xs px-3 py-1.5 rounded-lg focus:outline-none focus:border-indigo-500"
-          />
-          <button
-            type="submit"
-            className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium rounded-lg flex items-center gap-1 transition-colors cursor-pointer"
-          >
-            <Send className="w-3.5 h-3.5" />
-            Send
-          </button>
-        </form>
-      </div>
-
-      {/* Custom Navigation Bar Buttons (Loaded from Vysor Config) */}
+      {/* Custom Navigation Bar Buttons (Dark Theme Icon-Only Bar) */}
       {customNavButtons.length > 0 && (
-        <div className="px-3 py-2 bg-[#171717] border-t border-[#2a2a2a] flex flex-wrap items-center justify-center gap-1.5 overflow-x-auto max-h-24">
+        <div className="h-12 px-4 bg-[#1a1b24] border-t border-[#2c2d3a] flex items-center justify-center gap-4 shadow-lg overflow-x-auto">
           {customNavButtons.map((btn, idx) => (
             <button
               key={idx}
               onClick={() => handleNavButtonEvent(btn)}
-              title={`${btn.title} (${typeof btn.event === 'string' ? btn.event : 'shell command'})`}
-              className="flex items-center gap-1 px-2.5 py-1 bg-[#242424] hover:bg-indigo-950/80 border border-[#353535] hover:border-indigo-700 text-gray-200 hover:text-indigo-300 text-[11px] font-medium rounded-lg transition-colors cursor-pointer shrink-0"
+              title={btn.title}
+              className="p-2 text-gray-300 hover:text-indigo-400 hover:bg-[#252736] active:bg-[#2d3042] rounded-xl transition-all cursor-pointer flex items-center justify-center shrink-0"
             >
-              {typeof btn.event === 'object' && btn.event.shell ? (
-                <Terminal className="w-3 h-3 text-amber-400 shrink-0" />
-              ) : (
-                <PlayCircle className="w-3 h-3 text-indigo-400 shrink-0" />
-              )}
-              <span className="truncate max-w-[140px]">{btn.title}</span>
+              {renderVysorButtonIcon(btn)}
             </button>
           ))}
         </div>
       )}
-
-      {/* Default Hardware Control Buttons Bar */}
-      <div className="h-12 bg-[#1b1b1b] border-t border-[#2d2d2d] flex items-center justify-center gap-3 px-4">
-        <button
-          onClick={() => handleKey('4')} // KEYCODE_BACK = 4
-          title="Back"
-          className="p-2 hover:bg-[#2e2e2e] text-gray-300 rounded-lg transition-colors cursor-pointer"
-        >
-          <ArrowLeft className="w-4 h-4" />
-        </button>
-
-        <button
-          onClick={() => handleKey('3')} // KEYCODE_HOME = 3
-          title="Home"
-          className="p-2 hover:bg-[#2e2e2e] text-gray-300 rounded-lg transition-colors cursor-pointer"
-        >
-          <Home className="w-4 h-4" />
-        </button>
-
-        <button
-          onClick={() => handleKey('187')} // KEYCODE_APP_SWITCH = 187
-          title="Recents"
-          className="p-2 hover:bg-[#2e2e2e] text-gray-300 rounded-lg transition-colors cursor-pointer"
-        >
-          <Square className="w-4 h-4" />
-        </button>
-
-        <div className="w-px h-5 bg-[#333333] mx-1" />
-
-        <button
-          onClick={() => handleKey('24')} // KEYCODE_VOLUME_UP = 24
-          title="Volume Up"
-          className="p-2 hover:bg-[#2e2e2e] text-gray-300 rounded-lg transition-colors cursor-pointer"
-        >
-          <Volume2 className="w-4 h-4" />
-        </button>
-
-        <button
-          onClick={() => handleKey('25')} // KEYCODE_VOLUME_DOWN = 25
-          title="Volume Down"
-          className="p-2 hover:bg-[#2e2e2e] text-gray-300 rounded-lg transition-colors cursor-pointer"
-        >
-          <VolumeX className="w-4 h-4" />
-        </button>
-
-        <button
-          onClick={() => handleKey('26')} // KEYCODE_POWER = 26
-          title="Power / Lock Screen"
-          className="p-2 hover:bg-[#2e2e2e] text-red-400 hover:text-red-300 rounded-lg transition-colors cursor-pointer"
-        >
-          <Power className="w-4 h-4" />
-        </button>
-      </div>
     </div>
   );
 };

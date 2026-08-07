@@ -106,7 +106,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           }`}
         >
           <Sliders className="w-3.5 h-3.5 text-indigo-400" />
-          <span>Vysor Config</span>
+          <span>Customize Config</span>
           {navButtonCount > 0 && (
             <span className="px-1.5 py-0.2 bg-indigo-500 text-white rounded-full text-[10px] font-bold">
               {navButtonCount}
