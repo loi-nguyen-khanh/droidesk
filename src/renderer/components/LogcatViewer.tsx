@@ -1,14 +1,40 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { Search, Trash2, Download, Pause, Play, Filter, Radio, HardDrive, Folder, FileText } from 'lucide-react';
-import { LogcatEntry } from '../../types';
-import { buildAndroidStudioLogcatJson } from '../../main/logcatUtils';
+import { LogcatEntry, LogFormat } from '../../types';
+import { api } from '../api';
 
 interface LogcatViewerProps {
-  logs: string[];
+  logs: LogcatEntry[];
   onClearLogs: () => void;
   logcatEnabled: boolean;
   onToggleLogcat: () => void;
 }
+
+const getLevelColor = (level: string) => {
+  switch (level) {
+    case 'E':
+    case 'F':
+      return 'text-red-400 bg-red-950/40 border-red-800';
+    case 'W':
+      return 'text-amber-400 bg-amber-950/40 border-amber-800';
+    case 'I':
+      return 'text-blue-400 bg-blue-950/40 border-blue-800';
+    case 'D':
+      return 'text-emerald-400 bg-emerald-950/40 border-emerald-800';
+    default:
+      return 'text-gray-400 bg-gray-800/40 border-gray-700';
+  }
+};
+
+/** Memoized: rows never change, so a new batch only renders the lines it adds. */
+const LogRow = React.memo<{ item: LogcatEntry }>(({ item }) => (
+  <div className="flex items-start gap-2 hover:bg-[#1a1a1a] px-2 py-0.5 rounded leading-relaxed border-b border-[#181818]">
+    <span className="text-gray-500 shrink-0">{item.date}</span>
+    <span className={`px-1 rounded text-[10px] font-bold border shrink-0 ${getLevelColor(item.level)}`}>{item.level}</span>
+    <span className="text-purple-400 shrink-0 max-w-[120px] truncate">{item.tag}</span>
+    <span className="text-gray-300 break-all">{item.message}</span>
+  </div>
+));
 
 export const LogcatViewer: React.FC<LogcatViewerProps> = ({ logs, onClearLogs, logcatEnabled, onToggleLogcat }) => {
   const [filterText, setFilterText] = useState('');
@@ -16,60 +42,24 @@ export const LogcatViewer: React.FC<LogcatViewerProps> = ({ logs, onClearLogs, l
   const [autoScroll, setAutoScroll] = useState(true);
   const logContainerRef = useRef<HTMLDivElement>(null);
   const [logToFileActive, setLogToFileActive] = useState(false);
+  const [fileError, setFileError] = useState<string | null>(null);
   const [logFilePath, setLogFilePath] = useState<string | null>(null);
-  const [logFormat, setLogFormat] = useState<'text' | 'json'>('text');
+  const [logFormat, setLogFormat] = useState<LogFormat>('text');
 
   const handleToggleLogToFile = async () => {
-    if (!logToFileActive) {
-      const res = await window.electronAPI.startLogToFile(logFormat);
-      if (res.success) {
-        setLogToFileActive(true);
-        setLogFilePath(res.filePath);
-      }
-    } else {
-      const res = await window.electronAPI.stopLogToFile();
-      setLogToFileActive(false);
-      if (res.filePath) {
-        setLogFilePath(res.filePath);
-      }
+    setFileError(null);
+    try {
+      const path = logToFileActive ? await api.stopLogToFile() : await api.startLogToFile(logFormat);
+      setLogToFileActive(!logToFileActive);
+      if (path) setLogFilePath(path);
+    } catch (e: any) {
+      setFileError(e.message);
     }
   };
 
-  // Fast single-pass parsing of logcat lines
-  const parsedLogs = useMemo<LogcatEntry[]>(() => {
-    return logs.map((line, idx) => {
-      // Threadtime format: 08-06 17:50:00.123 1234 5678 D Tag: Message
-      const match = line.match(/^(\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\.\d+)\s+(\d+)\s+(\d+)\s+([VDIWEF])\s+([^:]+):\s+(.*)$/);
-      if (match) {
-        return {
-          id: idx,
-          date: match[1],
-          time: match[1],
-          pid: match[2],
-          tid: match[3],
-          level: match[4] as LogcatEntry['level'],
-          tag: match[5].trim(),
-          message: match[6],
-          raw: line
-        };
-      }
-      return {
-        id: idx,
-        date: '',
-        time: '',
-        pid: '',
-        tid: '',
-        level: 'I',
-        tag: 'System',
-        message: line,
-        raw: line
-      };
-    });
-  }, [logs]);
-
   // Filter logs by level & search query
   const filteredLogs = useMemo(() => {
-    return parsedLogs.filter((item) => {
+    return logs.filter((item) => {
       if (selectedLevel !== 'ALL' && item.level !== selectedLevel) {
         return false;
       }
@@ -83,7 +73,7 @@ export const LogcatViewer: React.FC<LogcatViewerProps> = ({ logs, onClearLogs, l
       }
       return true;
     });
-  }, [parsedLogs, filterText, selectedLevel]);
+  }, [logs, filterText, selectedLevel]);
 
   // Smooth auto scroll to bottom
   useEffect(() => {
@@ -92,44 +82,17 @@ export const LogcatViewer: React.FC<LogcatViewerProps> = ({ logs, onClearLogs, l
     }
   }, [filteredLogs, autoScroll]);
 
-  // Export logcat to file (Plain Text .logcat or Android Studio JSON .json)
-  const handleExport = () => {
-    const isJson = logFormat === 'json';
-    let fileContent: string;
-    if (isJson) {
-      const rawLines = filteredLogs.map((l) => l.raw);
-      const jsonObj = buildAndroidStudioLogcatJson(rawLines);
-      fileContent = JSON.stringify(jsonObj, null, 2);
-    } else {
-      fileContent = filteredLogs.map((l) => l.raw).join('\n');
+  // Export the visible lines to ~/Downloads (plain text or Android Studio JSON)
+  const handleExport = async () => {
+    setFileError(null);
+    try {
+      setLogFilePath(await api.exportLogcat(filteredLogs.map((l) => l.raw), logFormat));
+    } catch (e: any) {
+      setFileError(e.message);
     }
-
-    const blob = new Blob([fileContent], { type: isJson ? 'application/json' : 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `logcat_${new Date().toISOString().replace(/[:.]/g, '-')}.logcat`;
-    a.click();
-    URL.revokeObjectURL(url);
   };
 
   const logFileName = logFilePath ? logFilePath.split('/').pop() : null;
-
-  const getLevelColor = (level: string) => {
-    switch (level) {
-      case 'E':
-      case 'F':
-        return 'text-red-400 bg-red-950/40 border-red-800';
-      case 'W':
-        return 'text-amber-400 bg-amber-950/40 border-amber-800';
-      case 'I':
-        return 'text-blue-400 bg-blue-950/40 border-blue-800';
-      case 'D':
-        return 'text-emerald-400 bg-emerald-950/40 border-emerald-800';
-      default:
-        return 'text-gray-400 bg-gray-800/40 border-gray-700';
-    }
-  };
 
   return (
     <div className="flex-1 flex flex-col bg-[#141414] overflow-hidden">
@@ -171,7 +134,7 @@ export const LogcatViewer: React.FC<LogcatViewerProps> = ({ logs, onClearLogs, l
             <FileText className="w-3.5 h-3.5 text-gray-400 shrink-0" />
             <select
               value={logFormat}
-              onChange={(e) => setLogFormat(e.target.value as 'text' | 'json')}
+              onChange={(e) => setLogFormat(e.target.value as LogFormat)}
               className="bg-[#141414] text-gray-200 text-xs px-2 py-1.5 rounded-lg border border-[#333333] focus:outline-none focus:border-indigo-500 font-medium cursor-pointer"
             >
               <option value="text">TEXT</option>
@@ -209,9 +172,11 @@ export const LogcatViewer: React.FC<LogcatViewerProps> = ({ logs, onClearLogs, l
               <span>{logToFileActive ? 'Saving...' : 'Log to File'}</span>
             </button>
 
+            {fileError && <span className="text-[10px] text-red-400">{fileError}</span>}
+
             {logFilePath && (
               <button
-                onClick={() => window.electronAPI.openFileInFinder(logFilePath!)}
+                onClick={() => api.openFileInFinder(logFilePath!)}
                 title={logFilePath}
                 className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium bg-[#1a1a1a] text-gray-400 border border-[#333] hover:text-gray-200 cursor-pointer truncate max-w-[150px]"
               >
@@ -262,23 +227,7 @@ export const LogcatViewer: React.FC<LogcatViewerProps> = ({ logs, onClearLogs, l
             No logcat output available. Select a device or adjust filter.
           </div>
         ) : (
-          filteredLogs.map((item) => (
-            <div
-              key={item.id}
-              className="flex items-start gap-2 hover:bg-[#1a1a1a] px-2 py-0.5 rounded leading-relaxed border-b border-[#181818]"
-            >
-              <span className="text-gray-500 shrink-0">{item.date}</span>
-              <span
-                className={`px-1 rounded text-[10px] font-bold border shrink-0 ${getLevelColor(
-                  item.level
-                )}`}
-              >
-                {item.level}
-              </span>
-              <span className="text-purple-400 shrink-0 max-w-[120px] truncate">{item.tag}</span>
-              <span className="text-gray-300 break-all">{item.message}</span>
-            </div>
-          ))
+          filteredLogs.map((item) => <LogRow key={item.id} item={item} />)
         )}
       </div>
     </div>

@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, CloudUpload, Key, Lock, CheckCircle, AlertCircle, Copy, ExternalLink, RefreshCw, Folder, File, LogOut, Link2 } from 'lucide-react';
+import { DriveStatus } from '../../types';
+import { api } from '../api';
 
 interface DriveUploadModalProps {
   isOpen: boolean;
@@ -14,7 +16,7 @@ export const DriveUploadModal: React.FC<DriveUploadModalProps> = ({
   localFolderPath,
   defaultFolderName = ''
 }) => {
-  const [authStatus, setAuthStatus] = useState<{ isAuthenticated: boolean; hasClientSecret: boolean; userEmail?: string }>({
+  const [authStatus, setAuthStatus] = useState<DriveStatus>({
     isAuthenticated: false,
     hasClientSecret: false
   });
@@ -52,14 +54,14 @@ export const DriveUploadModal: React.FC<DriveUploadModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
 
-    const cleanupProgress = window.electronAPI.onDriveUploadProgress((data) => {
+    const cleanupProgress = api.onDriveUploadProgress((data) => {
       setProgress({
         currentFile: data.currentFile,
         percentage: data.percentage
       });
     });
 
-    const cleanupAuth = window.electronAPI.onDriveAuthSuccess((status) => {
+    const cleanupAuth = api.onDriveAuthSuccess((status) => {
       setAuthStatus(status);
       setAuthLoading(false);
       setAuthMessage('Logged in successfully!');
@@ -73,7 +75,7 @@ export const DriveUploadModal: React.FC<DriveUploadModalProps> = ({
 
   const checkStatus = async () => {
     try {
-      const status = await window.electronAPI.getDriveStatus();
+      const status = await api.getDriveStatus();
       setAuthStatus(status);
     } catch (e) {
       console.error('Failed to get Drive status:', e);
@@ -85,7 +87,7 @@ export const DriveUploadModal: React.FC<DriveUploadModalProps> = ({
       setAuthMessage('Please enter both Client ID and Client Secret.');
       return;
     }
-    const res = await window.electronAPI.saveDriveClientCredentials(clientId, clientSecret);
+    const res = await api.saveDriveClientCredentials(clientId, clientSecret);
     setAuthStatus(res);
     setAuthMessage('Saved credentials. Click "Authorize Google Drive" below.');
   };
@@ -94,7 +96,7 @@ export const DriveUploadModal: React.FC<DriveUploadModalProps> = ({
     try {
       setAuthLoading(true);
       setAuthMessage('Opening browser for Google login...');
-      await window.electronAPI.startDriveAuth();
+      await api.startDriveAuth();
     } catch (err: any) {
       setAuthLoading(false);
       setAuthMessage(err.message || 'Failed to start Google auth');
@@ -102,7 +104,7 @@ export const DriveUploadModal: React.FC<DriveUploadModalProps> = ({
   };
 
   const handleLogout = async () => {
-    const status = await window.electronAPI.logoutDrive();
+    const status = await api.logoutDrive();
     setAuthStatus(status);
     setAuthMessage('Logged out.');
   };
@@ -115,7 +117,7 @@ export const DriveUploadModal: React.FC<DriveUploadModalProps> = ({
     setProgress({ currentFile: 'Preparing...', percentage: 0 });
 
     try {
-      const res = await window.electronAPI.uploadToDrive(localFolderPath, targetFolderName, parentFolderUrlOrId);
+      const res = await api.uploadToDrive(localFolderPath, targetFolderName, parentFolderUrlOrId);
       setUploading(false);
       if (res.success && res.shareUrl) {
         setShareUrl(res.shareUrl);
@@ -180,7 +182,7 @@ export const DriveUploadModal: React.FC<DriveUploadModalProps> = ({
                         How to get Google OAuth Credentials:
                       </span>
                       <button
-                        onClick={() => window.electronAPI.openExternalLink('https://console.cloud.google.com/apis/credentials')}
+                        onClick={() => api.openExternalLink('https://console.cloud.google.com/apis/credentials')}
                         className="text-[11px] bg-amber-950/60 hover:bg-amber-900/80 text-amber-300 border border-amber-800 px-2 py-0.5 rounded flex items-center gap-1 font-medium transition-colors cursor-pointer"
                       >
                         <span>Open Google Console</span>
@@ -192,7 +194,7 @@ export const DriveUploadModal: React.FC<DriveUploadModalProps> = ({
                       <li>
                         Enable{' '}
                         <button
-                          onClick={() => window.electronAPI.openExternalLink('https://console.cloud.google.com/apis/library/drive.googleapis.com')}
+                          onClick={() => api.openExternalLink('https://console.cloud.google.com/apis/library/drive.googleapis.com')}
                           className="text-blue-400 hover:underline font-medium cursor-pointer"
                         >
                           Google Drive API <ExternalLink className="w-2.5 h-2.5 inline" />
@@ -201,7 +203,7 @@ export const DriveUploadModal: React.FC<DriveUploadModalProps> = ({
                       <li>
                         Go to{' '}
                         <button
-                          onClick={() => window.electronAPI.openExternalLink('https://console.cloud.google.com/apis/credentials')}
+                          onClick={() => api.openExternalLink('https://console.cloud.google.com/apis/credentials')}
                           className="text-blue-400 hover:underline font-medium cursor-pointer"
                         >
                           Credentials Page <ExternalLink className="w-2.5 h-2.5 inline" />
@@ -309,7 +311,7 @@ export const DriveUploadModal: React.FC<DriveUploadModalProps> = ({
                     <span>{copied ? 'Copied!' : 'Copy'}</span>
                   </button>
                   <button
-                    onClick={() => window.electronAPI.openExternalLink(shareUrl)}
+                    onClick={() => api.openExternalLink(shareUrl)}
                     title="Open Link in External Browser"
                     className="p-1.5 bg-[#252525] hover:bg-[#333] text-gray-300 rounded border border-[#333] transition-colors shrink-0 cursor-pointer"
                   >

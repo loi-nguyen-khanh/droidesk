@@ -1,6 +1,6 @@
 # DroidDesk
 
-DroidDesk is an Electron-based desktop application for Android device testing, screen mirroring, session recording, and live logcat inspection over ADB.
+DroidDesk is a macOS desktop application built with Rust and Tauri for Android device testing, screen mirroring, session recording, and live logcat inspection over ADB.
 
 ## Features
 
@@ -13,10 +13,12 @@ DroidDesk is an Electron-based desktop application for Android device testing, s
 
 ## Prerequisites
 
+- macOS 13.3 or higher (the screen mirror uses the WebCodecs hardware decoder)
+- [Rust](https://rustup.rs) (the version in `rust-toolchain.toml` is installed automatically)
 - Node.js 18 or higher
 - npm 9 or higher
 - Android SDK Platform-Tools (`adb` must be installed and available in PATH or at standard SDK paths)
-- FFmpeg (required for screen and audio encoding pipeline)
+- FFmpeg (required for recording only: `brew install ffmpeg`)
 - Android device with USB Debugging enabled
 
 ## Getting Started
@@ -40,36 +42,45 @@ npm install
 npm run dev
 ```
 
-### 4. Build and package
-
-Build the production assets:
+### 4. Test
 
 ```bash
-npm run build
+npm test
 ```
 
-Package the application executable (macOS DMG / Zip):
+### 5. Build and package
 
 ```bash
-npm run package
+npm run build              # DroidDesk.app for this Mac's architecture
+npm run package            # .app and .dmg
+npm run package:universal  # .app and .dmg for Apple Silicon and Intel
 ```
 
-Packaged installers will be generated in the `release/` directory.
+Output goes to `src-tauri/target/release/bundle/` (`src-tauri/target/universal-apple-darwin/release/bundle/` for universal builds).
 
 ## Project Structure
 
 ```text
-├── build/                 # Application build assets and icons
-├── scripts/               # Build hooks and packaging scripts
+├── build/icon.png         # Source image for the app icon
 ├── src/
-│   ├── main/              # Electron main process (ADB service, Drive service, IPC)
-│   ├── preload/           # Electron preload scripts and context bridge
-│   ├── renderer/          # React frontend (Vite, Tailwind CSS, components)
-│   └── types/             # Shared TypeScript type definitions
-├── index.html             # Main renderer entry HTML
-├── package.json           # Scripts and dependency definitions
-├── tsconfig.json          # TypeScript compiler configuration
-└── vite.config.ts         # Vite build configuration with Electron plugins
+│   ├── renderer/          # React frontend (Vite, Tailwind CSS)
+│   │   ├── api.ts         # Typed wrapper around the Rust commands
+│   │   └── screenDecoder.ts  # H.264 decoding and drawing (WebCodecs)
+│   └── types/             # Shared TypeScript types
+└── src-tauri/             # Rust backend
+    ├── src/
+    │   ├── main.rs        # Commands, app state, shutdown
+    │   ├── process.rs     # Tool lookup and child process supervision
+    │   ├── devices.rs     # Device list and wireless connection
+    │   ├── input.rs       # Touch, key and text input
+    │   ├── mirror.rs      # Screen stream
+    │   ├── h264.rs        # Splits the H.264 stream into frames
+    │   ├── logcat.rs      # Live logcat, log files, Android Studio JSON
+    │   ├── record.rs      # Screen and microphone recording
+    │   ├── drive.rs       # Google Drive sign-in and upload
+    │   ├── config.rs      # Vysor-compatible configuration
+    │   └── mic.rs         # macOS microphone permission
+    └── tauri.conf.json    # Window, security and bundle settings
 ```
 
 ## Configuration

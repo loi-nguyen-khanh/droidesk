@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Upload, Check, AlertCircle, Trash2, Sliders, Code, List } from 'lucide-react';
 import { VysorConfig } from '../../types';
+import { api } from '../api';
 
 interface VysorConfigModalProps {
   isOpen: boolean;
@@ -34,7 +35,7 @@ export const VysorConfigModal: React.FC<VysorConfigModalProps> = ({
     setError(null);
     setSuccessMsg(null);
     try {
-      const res = await window.electronAPI.importVysorConfig();
+      const res = await api.importVysorConfig();
       if (res.success && res.config) {
         onConfigChange(res.config);
         setJsonText(JSON.stringify(res.config, null, 2));
@@ -51,7 +52,7 @@ export const VysorConfigModal: React.FC<VysorConfigModalProps> = ({
     setError(null);
     setSuccessMsg(null);
     try {
-      const res = await window.electronAPI.saveVysorConfig(jsonText);
+      const res = await api.saveVysorConfig(jsonText);
       if (res.success && res.config) {
         onConfigChange(res.config);
         setSuccessMsg('Config saved and activated successfully!');
@@ -66,7 +67,7 @@ export const VysorConfigModal: React.FC<VysorConfigModalProps> = ({
   const handleClear = async () => {
     setError(null);
     setSuccessMsg(null);
-    await window.electronAPI.clearVysorConfig();
+    await api.clearVysorConfig();
     onConfigChange(null);
     setJsonText('');
     setSuccessMsg('Config reset to default.');

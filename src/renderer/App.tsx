@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { HeaderBar } from './components/HeaderBar';
 import { ScreenMirror } from './components/ScreenMirror';
 import { LogcatViewer } from './components/LogcatViewer';
@@ -6,24 +6,26 @@ import { RecorderControl } from './components/RecorderControl';
 import { VysorConfigModal } from './components/VysorConfigModal';
 import { AboutModal } from './components/AboutModal';
 import { DriveUploadModal } from './components/DriveUploadModal';
-import { AdbDevice, VysorConfig } from '../types';
+import { AdbDevice, LogcatEntry, VysorConfig } from '../types';
+import { api } from './api';
+import { parseLogcatLine } from './logcat';
+
+const MAX_LOG_LINES = 500;
 
 export const App: React.FC = () => {
   const [devices, setDevices] = useState<AdbDevice[]>([]);
   const [selectedDevice, setSelectedDevice] = useState<AdbDevice | null>(null);
-  const [frameUrl, setFrameUrl] = useState<string | null>(null);
-  const [logs, setLogs] = useState<string[]>([]);
+  const [logs, setLogs] = useState<LogcatEntry[]>([]);
   const [logcatEnabled, setLogcatEnabled] = useState(true);
   const [vysorConfig, setVysorConfig] = useState<VysorConfig | null>(null);
   const [isVysorModalOpen, setIsVysorModalOpen] = useState(false);
   const [isAboutModalOpen, setIsAboutModalOpen] = useState(false);
   const [isDriveModalOpen, setIsDriveModalOpen] = useState(false);
   const [driveFolderPath, setDriveFolderPath] = useState<string | null>(null);
-  const incomingLogsBufferRef = useRef<string[]>([]);
 
   // Load active Vysor config on startup
   useEffect(() => {
-    window.electronAPI.getVysorConfig().then((res) => {
+    api.getVysorConfig().then((res) => {
       if (res.success && res.config) {
         setVysorConfig(res.config);
       }
@@ -33,13 +35,17 @@ export const App: React.FC = () => {
   // Fetch devices from ADB with reference stabilization
   const refreshDevices = useCallback(async () => {
     try {
-      const list = await window.electronAPI.getDevices();
+      const list = await api.getDevices();
       setDevices(list);
 
       setSelectedDevice((prev) => {
         if (!prev) return list.length > 0 ? list[0] : null;
         const exists = list.find((d) => d.id === prev.id);
-        return exists ? prev : (list.length > 0 ? list[0] : null);
+        if (!exists) return list.length > 0 ? list[0] : null;
+        // Keep the reference so the streams only restart when the device really changed (e.g. was just authorized)
+        const same =
+          exists.type === prev.type && exists.screenWidth === prev.screenWidth && exists.screenHeight === prev.screenHeight;
+        return same ? prev : exists;
       });
     } catch (e) {
       console.error('Failed to get ADB devices:', e);
@@ -53,61 +59,19 @@ export const App: React.FC = () => {
     return () => clearInterval(interval);
   }, [refreshDevices]);
 
-  // Handle device selection change — screen stream
-  useEffect(() => {
-    setFrameUrl(null);
-
-    if (selectedDevice) {
-      window.electronAPI.startScreenStream(selectedDevice.id);
-
-      const unbindFrame = window.electronAPI.onScreenFrame((base64) => {
-        setFrameUrl(base64);
-      });
-
-      return () => {
-        unbindFrame();
-        window.electronAPI.stopScreenStream();
-      };
-    }
-  }, [selectedDevice]);
-
   // Handle logcat streaming — controlled by logcatEnabled toggle
   useEffect(() => {
-    if (!selectedDevice || !logcatEnabled) {
-      window.electronAPI.stopLogcat();
-      return;
-    }
+    if (!selectedDevice || !logcatEnabled) return;
 
     setLogs([]);
-    incomingLogsBufferRef.current = [];
-    window.electronAPI.startLogcat(selectedDevice.id);
-
-    const unbindLogcat = window.electronAPI.onLogcatData((lines) => {
-      incomingLogsBufferRef.current.push(...lines);
+    return api.streamLogcat(selectedDevice.id, (lines) => {
+      const batch = lines.map(parseLogcatLine);
+      setLogs((prev) => [...prev, ...batch].slice(-MAX_LOG_LINES));
     });
-
-    // Flush logcat buffer to React state at a controlled rate (every 250ms)
-    const flushInterval = setInterval(() => {
-      if (incomingLogsBufferRef.current.length > 0) {
-        const batch = incomingLogsBufferRef.current;
-        incomingLogsBufferRef.current = [];
-
-        setLogs((prev) => {
-          const updated = [...prev, ...batch];
-          return updated.length > 500 ? updated.slice(updated.length - 500) : updated;
-        });
-      }
-    }, 250);
-
-    return () => {
-      unbindLogcat();
-      clearInterval(flushInterval);
-      window.electronAPI.stopLogcat();
-    };
   }, [selectedDevice, logcatEnabled]);
 
   const handleConnectWifi = async (ipPort: string) => {
-    const res = await window.electronAPI.connectWifi(ipPort);
+    const res = await api.connectWifi(ipPort);
     if (res.success) {
       await refreshDevices();
       return true;
@@ -134,7 +98,6 @@ export const App: React.FC = () => {
         {/* Left Panel: Android Screen Mirror & Controls */}
         <ScreenMirror
           device={selectedDevice}
-          frameUrl={frameUrl}
           vysorConfig={vysorConfig}
         />
 
