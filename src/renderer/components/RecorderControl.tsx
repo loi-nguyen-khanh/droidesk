@@ -6,9 +6,10 @@ import { api } from '../api';
 interface RecorderControlProps {
   device: AdbDevice | null;
   onOpenDriveUpload?: (folderPath: string) => void;
+  onBusyChange: (busy: boolean) => void;
 }
 
-export const RecorderControl: React.FC<RecorderControlProps> = ({ device, onOpenDriveUpload }) => {
+export const RecorderControl: React.FC<RecorderControlProps> = ({ device, onOpenDriveUpload, onBusyChange }) => {
   const [isRecording, setIsRecording] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [lastResult, setLastResult] = useState<RecordingResult | null>(null);
@@ -46,6 +47,8 @@ export const RecorderControl: React.FC<RecorderControlProps> = ({ device, onOpen
   useEffect(() => {
     handleCheckPermission();
   }, []);
+
+  useEffect(() => onBusyChange(isRecording || loading), [isRecording, loading, onBusyChange]);
 
   // Timer counter when recording
   useEffect(() => {

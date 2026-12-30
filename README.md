@@ -4,6 +4,7 @@ DroidDesk is a macOS desktop application built with Rust and Tauri for Android d
 
 ## Features
 
+- Simple and Advanced Views: The app opens with only the device screen and its buttons. The Advanced button loads the recorder, logcat, and Drive upload; logcat runs only while that panel is open.
 - Screen Mirroring: Real-time Android display streaming with interactive touch, click, drag, and keyboard input forwarding via ADB.
 - Screen and Audio Recording: Capture screen and device/microphone audio with wallclock time synchronization.
 - Live Logcat Console: Real-time log stream with buffer controls, search filtering, and automatic Android Studio-compatible session export.

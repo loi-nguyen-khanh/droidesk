@@ -40,6 +40,9 @@ const stream = <T>(name: 'screen_stream' | 'logcat', deviceId: string, onData: (
 };
 
 export const api = {
+  /** Widens the window for the advanced panel, or takes that width back. */
+  setAdvancedWindow: (advanced: boolean) => send('set_advanced_window', { advanced }),
+
   getDevices: () => call<AdbDevice[]>('get_devices'),
   connectWifi: (ipPort: string) => call<{ success: boolean; message: string }>('connect_wifi', { ipPort }),
   checkMicPermission: () => call<{ status: string; granted: boolean }>('check_mic_permission'),

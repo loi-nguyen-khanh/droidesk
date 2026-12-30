@@ -8,6 +8,7 @@ interface LogcatViewerProps {
   onClearLogs: () => void;
   logcatEnabled: boolean;
   onToggleLogcat: () => void;
+  onBusyChange: (busy: boolean) => void;
 }
 
 const getLevelColor = (level: string) => {
@@ -36,7 +37,7 @@ const LogRow = React.memo<{ item: LogcatEntry }>(({ item }) => (
   </div>
 ));
 
-export const LogcatViewer: React.FC<LogcatViewerProps> = ({ logs, onClearLogs, logcatEnabled, onToggleLogcat }) => {
+export const LogcatViewer: React.FC<LogcatViewerProps> = ({ logs, onClearLogs, logcatEnabled, onToggleLogcat, onBusyChange }) => {
   const [filterText, setFilterText] = useState('');
   const [selectedLevel, setSelectedLevel] = useState<string>('ALL');
   const [autoScroll, setAutoScroll] = useState(true);
@@ -45,6 +46,8 @@ export const LogcatViewer: React.FC<LogcatViewerProps> = ({ logs, onClearLogs, l
   const [fileError, setFileError] = useState<string | null>(null);
   const [logFilePath, setLogFilePath] = useState<string | null>(null);
   const [logFormat, setLogFormat] = useState<LogFormat>('text');
+
+  useEffect(() => onBusyChange(logToFileActive), [logToFileActive, onBusyChange]);
 
   const handleToggleLogToFile = async () => {
     setFileError(null);

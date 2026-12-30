@@ -13,10 +13,10 @@
     "windows": [
       {
         "title": "DroidDesk",
-        "width": 1280,
-        "height": 850,
-        "minWidth": 900,
-        "minHeight": 600,
+        "width": 860,
+        "height": 720,
+        "minWidth": 720,
+        "minHeight": 480,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
         "backgroundColor": "#181818"

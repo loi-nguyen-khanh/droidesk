@@ -1,27 +1,22 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useCallback } from 'react';
 import { HeaderBar } from './components/HeaderBar';
 import { ScreenMirror } from './components/ScreenMirror';
-import { LogcatViewer } from './components/LogcatViewer';
-import { RecorderControl } from './components/RecorderControl';
 import { VysorConfigModal } from './components/VysorConfigModal';
 import { AboutModal } from './components/AboutModal';
-import { DriveUploadModal } from './components/DriveUploadModal';
-import { AdbDevice, LogcatEntry, VysorConfig } from '../types';
+import { AdbDevice, VysorConfig } from '../types';
 import { api } from './api';
-import { parseLogcatLine } from './logcat';
 
-const MAX_LOG_LINES = 500;
+const AdvancedPanel = lazy(() => import('./components/AdvancedPanel'));
 
 export const App: React.FC = () => {
   const [devices, setDevices] = useState<AdbDevice[]>([]);
   const [selectedDevice, setSelectedDevice] = useState<AdbDevice | null>(null);
-  const [logs, setLogs] = useState<LogcatEntry[]>([]);
-  const [logcatEnabled, setLogcatEnabled] = useState(true);
+  // Every launch starts with only the mirror; the rest is loaded when asked for
+  const [advanced, setAdvanced] = useState(false);
+  const [advancedBusy, setAdvancedBusy] = useState(false);
   const [vysorConfig, setVysorConfig] = useState<VysorConfig | null>(null);
   const [isVysorModalOpen, setIsVysorModalOpen] = useState(false);
   const [isAboutModalOpen, setIsAboutModalOpen] = useState(false);
-  const [isDriveModalOpen, setIsDriveModalOpen] = useState(false);
-  const [driveFolderPath, setDriveFolderPath] = useState<string | null>(null);
 
   // Load active Vysor config on startup
   useEffect(() => {
@@ -59,16 +54,10 @@ export const App: React.FC = () => {
     return () => clearInterval(interval);
   }, [refreshDevices]);
 
-  // Handle logcat streaming — controlled by logcatEnabled toggle
-  useEffect(() => {
-    if (!selectedDevice || !logcatEnabled) return;
-
-    setLogs([]);
-    return api.streamLogcat(selectedDevice.id, (lines) => {
-      const batch = lines.map(parseLogcatLine);
-      setLogs((prev) => [...prev, ...batch].slice(-MAX_LOG_LINES));
-    });
-  }, [selectedDevice, logcatEnabled]);
+  const handleToggleAdvanced = () => {
+    api.setAdvancedWindow(!advanced);
+    setAdvanced(!advanced);
+  };
 
   const handleConnectWifi = async (ipPort: string) => {
     const res = await api.connectWifi(ipPort);
@@ -91,6 +80,9 @@ export const App: React.FC = () => {
         vysorConfig={vysorConfig}
         onOpenVysorModal={() => setIsVysorModalOpen(true)}
         onOpenAboutModal={() => setIsAboutModalOpen(true)}
+        advanced={advanced}
+        advancedBusy={advancedBusy}
+        onToggleAdvanced={handleToggleAdvanced}
       />
 
       {/* Main Content Workspace */}
@@ -101,22 +93,14 @@ export const App: React.FC = () => {
           vysorConfig={vysorConfig}
         />
 
-        {/* Right Panel: Screen Recorder & Logcat Console */}
-        <div className="flex-1 flex flex-col min-w-[500px]">
-          <RecorderControl
-            device={selectedDevice}
-            onOpenDriveUpload={(folderPath) => {
-              setDriveFolderPath(folderPath);
-              setIsDriveModalOpen(true);
-            }}
-          />
-          <LogcatViewer
-            logs={logs}
-            onClearLogs={() => setLogs([])}
-            logcatEnabled={logcatEnabled}
-            onToggleLogcat={() => setLogcatEnabled((prev) => !prev)}
-          />
-        </div>
+        {/* Right Panel: Screen Recorder & Logcat Console. Its width matches PANEL_WIDTH in main.rs */}
+        {advanced && (
+          <div className="w-[560px] shrink-0 flex flex-col">
+            <Suspense fallback={null}>
+              <AdvancedPanel device={selectedDevice} onBusyChange={setAdvancedBusy} />
+            </Suspense>
+          </div>
+        )}
       </div>
 
       {/* Customize Vysor Config Modal */}
@@ -131,13 +115,6 @@ export const App: React.FC = () => {
       <AboutModal
         isOpen={isAboutModalOpen}
         onClose={() => setIsAboutModalOpen(false)}
-      />
-
-      {/* Google Drive Upload Modal */}
-      <DriveUploadModal
-        isOpen={isDriveModalOpen}
-        onClose={() => setIsDriveModalOpen(false)}
-        localFolderPath={driveFolderPath}
       />
     </div>
   );
