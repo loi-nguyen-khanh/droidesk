@@ -1,13 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { Video, Square, Folder, CheckCircle, AlertTriangle, Mic, FileText, Settings2, ShieldCheck, ShieldAlert, ExternalLink, CloudUpload } from 'lucide-react';
-import { AdbDevice, RecordingOptions, RecordingResult } from '../../types';
+import { AdbDevice, LogFormat, RecordingOptions, RecordingResult } from '../../types';
+import { api } from '../api';
 
 interface RecorderControlProps {
   device: AdbDevice | null;
   onOpenDriveUpload?: (folderPath: string) => void;
+  onBusyChange: (busy: boolean) => void;
 }
 
-export const RecorderControl: React.FC<RecorderControlProps> = ({ device, onOpenDriveUpload }) => {
+export const RecorderControl: React.FC<RecorderControlProps> = ({ device, onOpenDriveUpload, onBusyChange }) => {
   const [isRecording, setIsRecording] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [lastResult, setLastResult] = useState<RecordingResult | null>(null);
@@ -25,7 +27,7 @@ export const RecorderControl: React.FC<RecorderControlProps> = ({ device, onOpen
   // Check Mac Mic permission status
   const handleCheckPermission = async () => {
     try {
-      const res = await window.electronAPI.checkMicPermission();
+      const res = await api.checkMicPermission();
       setMicGranted(res.granted);
       return res;
     } catch (e) {
@@ -38,13 +40,15 @@ export const RecorderControl: React.FC<RecorderControlProps> = ({ device, onOpen
     const res = await handleCheckPermission();
     if (!res.granted) {
       // If system dialog won't show or is denied, open macOS System Settings directly
-      window.electronAPI.openMacMicSettings();
+      api.openMacMicSettings();
     }
   };
 
   useEffect(() => {
     handleCheckPermission();
   }, []);
+
+  useEffect(() => onBusyChange(isRecording || loading), [isRecording, loading, onBusyChange]);
 
   // Timer counter when recording
   useEffect(() => {
@@ -62,6 +66,16 @@ export const RecorderControl: React.FC<RecorderControlProps> = ({ device, onOpen
   }, [isRecording]);
 
   const handleToggleRecord = async () => {
+    try {
+      await toggleRecord();
+    } catch (e: any) {
+      setErrorMsg(e.message);
+      setIsRecording(false);
+      setLoading(false);
+    }
+  };
+
+  const toggleRecord = async () => {
     if (!device) return;
 
     if (!isRecording) {
@@ -73,7 +87,7 @@ export const RecorderControl: React.FC<RecorderControlProps> = ({ device, onOpen
         await handleCheckPermission();
       }
 
-      const res = await window.electronAPI.startRecording(device.id, options);
+      const res = await api.startRecording(device.id, options);
       setLoading(false);
 
       if (res.success) {
@@ -83,7 +97,7 @@ export const RecorderControl: React.FC<RecorderControlProps> = ({ device, onOpen
       }
     } else {
       setLoading(true);
-      const res = await window.electronAPI.stopRecording(device.id);
+      const res = await api.stopRecording();
       setLoading(false);
       setIsRecording(false);
 
@@ -219,7 +233,7 @@ export const RecorderControl: React.FC<RecorderControlProps> = ({ device, onOpen
               <select
                 value={options.logFormat || 'text'}
                 disabled={isRecording}
-                onChange={(e) => setOptions({ ...options, logFormat: e.target.value as 'text' | 'json' })}
+                onChange={(e) => setOptions({ ...options, logFormat: e.target.value as LogFormat })}
                 className="bg-[#141414] text-gray-200 text-[11px] px-2 py-0.5 rounded border border-[#333333] focus:outline-none focus:border-indigo-500 cursor-pointer font-medium"
               >
                 <option value="text">TEXT</option>
@@ -238,7 +252,7 @@ export const RecorderControl: React.FC<RecorderControlProps> = ({ device, onOpen
             </div>
 
             <button
-              onClick={() => window.electronAPI.openFileInFinder(lastResult.folderPath || lastResult.videoPath!)}
+              onClick={() => api.openFileInFinder(lastResult.folderPath || lastResult.videoPath!)}
               className="text-emerald-400 hover:text-emerald-300 underline text-[11px] flex items-center gap-1 font-medium cursor-pointer"
             >
               <Folder className="w-3.5 h-3.5" />

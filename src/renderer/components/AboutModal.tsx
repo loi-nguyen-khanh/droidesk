@@ -107,7 +107,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({ isOpen, onClose }) => {
         <div className="px-5 py-3 border-t border-[#2e2e2e] bg-[#181818] flex items-center justify-between">
           <span className="text-[10px] text-gray-500 flex items-center gap-1">
             <ShieldCheck className="w-3 h-3 text-emerald-500" />
-            Built with Electron &amp; React
+            Built with Rust, Tauri &amp; React
           </span>
           <button
             onClick={onClose}

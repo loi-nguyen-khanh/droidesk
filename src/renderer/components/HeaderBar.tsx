@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Smartphone, RefreshCw, Wifi, Cpu, AlertCircle, CheckCircle2, Sliders, HelpCircle } from 'lucide-react';
+import { Smartphone, RefreshCw, Wifi, Cpu, AlertCircle, CheckCircle2, Sliders, HelpCircle, PanelRightOpen, PanelRightClose } from 'lucide-react';
 import { AdbDevice, VysorConfig } from '../../types';
 
 interface HeaderBarProps {
@@ -11,6 +11,10 @@ interface HeaderBarProps {
   vysorConfig: VysorConfig | null;
   onOpenVysorModal: () => void;
   onOpenAboutModal: () => void;
+  advanced: boolean;
+  /** A recording or log file is running, so the panel with its Stop button must stay open. */
+  advancedBusy: boolean;
+  onToggleAdvanced: () => void;
 }
 
 export const HeaderBar: React.FC<HeaderBarProps> = ({
@@ -21,7 +25,10 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onConnectWifi,
   vysorConfig,
   onOpenVysorModal,
-  onOpenAboutModal
+  onOpenAboutModal,
+  advanced,
+  advancedBusy,
+  onToggleAdvanced
 }) => {
   const [showWifiModal, setShowWifiModal] = useState(false);
   const [wifiIp, setWifiIp] = useState('');
@@ -63,7 +70,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       </div>
 
       {/* Center: Device Selector & Wireless & Config & Help Buttons */}
-      <div className="flex items-center gap-2 no-drag">
+      <div className="flex items-center gap-2 min-w-0 no-drag">
         <Smartphone className="w-4 h-4 text-gray-400" />
         <select
           value={selectedDevice?.id || ''}
@@ -71,7 +78,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             const found = devices.find((d) => d.id === e.target.value);
             onSelectDevice(found || null);
           }}
-          className="bg-[#2a2a2a] text-gray-200 text-sm px-3 py-1.5 rounded-lg border border-[#3d3d3d] focus:outline-none focus:border-blue-500 max-w-xs cursor-pointer"
+          className="bg-[#2a2a2a] text-gray-200 text-sm px-3 py-1.5 rounded-lg border border-[#3d3d3d] focus:outline-none focus:border-blue-500 min-w-0 max-w-xs cursor-pointer"
         >
           <option value="">-- No Device Selected --</option>
           {devices.map((d) => (
@@ -95,7 +102,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium rounded-lg transition-colors cursor-pointer"
         >
           <Wifi className="w-3.5 h-3.5" />
-          <span>Connect Wireless</span>
+          {advanced && <span>Connect Wireless</span>}
         </button>
 
         <button
@@ -108,7 +115,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           }`}
         >
           <Sliders className="w-3.5 h-3.5 text-indigo-400" />
-          <span>Customize Config</span>
+          {advanced && <span>Customize Config</span>}
           {navButtonCount > 0 && (
             <span className="px-1.5 py-0.2 bg-indigo-500 text-white rounded-full text-[10px] font-bold">
               {navButtonCount}
@@ -118,7 +125,22 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       </div>
 
       {/* Far Right: Help / About Info Button */}
-      <div className="flex items-center no-drag pr-1">
+      <div className="flex items-center gap-2 no-drag pr-1">
+        <button
+          onClick={onToggleAdvanced}
+          disabled={advanced && advancedBusy}
+          title={
+            advanced && advancedBusy
+              ? 'Stop recording and logging to file first'
+              : advanced
+                ? 'Show only the device screen'
+                : 'Show the recorder, logcat and Drive upload'
+          }
+          className="flex items-center gap-1.5 px-3 py-1.5 bg-[#2a2a2a] hover:bg-[#353535] text-gray-200 text-xs font-medium rounded-lg border border-[#3d3d3d] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          {advanced ? <PanelRightClose className="w-3.5 h-3.5" /> : <PanelRightOpen className="w-3.5 h-3.5" />}
+          <span>{advanced ? 'Simple' : 'Advanced'}</span>
+        </button>
         <button
           onClick={onOpenAboutModal}
           title="Help / About App Information"

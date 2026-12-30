@@ -28,10 +28,11 @@ import {
   Terminal
 } from 'lucide-react';
 import { AdbDevice, VysorConfig, VysorNavButton } from '../../types';
+import { api } from '../api';
+import { ScreenDecoder } from '../screenDecoder';
 
 interface ScreenMirrorProps {
   device: AdbDevice | null;
-  frameUrl: string | null;
   vysorConfig?: VysorConfig | null;
 }
 
@@ -70,16 +71,30 @@ const renderVysorButtonIcon = (btn: VysorNavButton) => {
   return <PlayCircle className="w-5 h-5" />;
 };
 
-export const ScreenMirror: React.FC<ScreenMirrorProps> = ({ device, frameUrl, vysorConfig }) => {
+export const ScreenMirror: React.FC<ScreenMirrorProps> = ({ device, vysorConfig }) => {
   const [inputText, setInputText] = useState('');
-  const imgRef = useRef<HTMLImageElement>(null);
+  const [hasFrame, setHasFrame] = useState(false);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const dragStartRef = useRef<{ x: number; y: number; time: number; button: number } | null>(null);
+
+  // Stream the screen straight to the canvas, without re-rendering React for every frame
+  useEffect(() => {
+    setHasFrame(false);
+    if (!device || !canvasRef.current) return;
+
+    const decoder = new ScreenDecoder(canvasRef.current, () => setHasFrame(true));
+    const stop = api.streamScreen(device.id, (message) => decoder.push(message));
+    return () => {
+      stop();
+      decoder.close();
+    };
+  }, [device]);
 
   // Send hardware key events
   const handleKey = (code: string) => {
     if (device) {
-      window.electronAPI.sendKey(device.id, code);
+      api.sendKey(device.id, code);
     }
   };
 
@@ -87,12 +102,12 @@ export const ScreenMirror: React.FC<ScreenMirrorProps> = ({ device, frameUrl, vy
     if (!device) return;
     const evt = btn.event;
     if (typeof evt === 'string') {
-      window.electronAPI.sendKey(device.id, evt);
+      api.sendKey(device.id, evt);
     } else if (evt && typeof evt === 'object') {
       if (evt.type === 'shell' && evt.shell) {
-        window.electronAPI.runShellCommand(device.id, evt.shell);
+        api.runShellCommand(device.id, evt.shell);
       } else if (evt.code) {
-        window.electronAPI.sendKey(device.id, evt.code);
+        api.sendKey(device.id, evt.code);
       }
     }
   };
@@ -116,9 +131,9 @@ export const ScreenMirror: React.FC<ScreenMirrorProps> = ({ device, frameUrl, vy
       if (targetEvent) {
         e.preventDefault();
         if (typeof targetEvent === 'string') {
-          window.electronAPI.sendKey(device.id, targetEvent);
+          api.sendKey(device.id, targetEvent);
         } else if (typeof targetEvent === 'object' && (targetEvent as any).code) {
-          window.electronAPI.sendKey(device.id, (targetEvent as any).code);
+          api.sendKey(device.id, (targetEvent as any).code);
         }
       }
     };
@@ -131,7 +146,7 @@ export const ScreenMirror: React.FC<ScreenMirrorProps> = ({ device, frameUrl, vy
   const handleSendText = (e: React.FormEvent) => {
     e.preventDefault();
     if (device && inputText.trim()) {
-      window.electronAPI.sendText(device.id, inputText);
+      api.sendText(device.id, inputText);
       setInputText('');
     }
   };
@@ -140,8 +155,8 @@ export const ScreenMirror: React.FC<ScreenMirrorProps> = ({ device, frameUrl, vy
   const deviceWidth = device?.screenWidth || 1024;
   const deviceHeight = device?.screenHeight || 600;
 
-  const handleMouseDown = (e: React.MouseEvent<HTMLImageElement>) => {
-    if (!imgRef.current) return;
+  const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (!canvasRef.current) return;
 
     const mousedownMap = vysorConfig?.android?.mousedown;
     if (mousedownMap && device) {
@@ -150,28 +165,28 @@ export const ScreenMirror: React.FC<ScreenMirrorProps> = ({ device, frameUrl, vy
       if (mappedCode) {
         e.preventDefault();
         if (typeof mappedCode === 'string') {
-          window.electronAPI.sendKey(device.id, mappedCode);
+          api.sendKey(device.id, mappedCode);
         }
         return;
       }
     }
 
-    const rect = imgRef.current.getBoundingClientRect();
+    const rect = canvasRef.current.getBoundingClientRect();
     const x = ((e.clientX - rect.left) / rect.width) * deviceWidth;
     const y = ((e.clientY - rect.top) / rect.height) * deviceHeight;
 
     dragStartRef.current = { x, y, time: Date.now(), button: e.button };
   };
 
-  const handleMouseUp = (e: React.MouseEvent<HTMLImageElement>) => {
-    if (!imgRef.current || !dragStartRef.current || !device) return;
+  const handleMouseUp = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (!canvasRef.current || !dragStartRef.current || !device) return;
 
     if (dragStartRef.current.button !== 0) {
       dragStartRef.current = null;
       return;
     }
 
-    const rect = imgRef.current.getBoundingClientRect();
+    const rect = canvasRef.current.getBoundingClientRect();
     const endX = ((e.clientX - rect.left) / rect.width) * deviceWidth;
     const endY = ((e.clientY - rect.top) / rect.height) * deviceHeight;
 
@@ -183,9 +198,9 @@ export const ScreenMirror: React.FC<ScreenMirrorProps> = ({ device, frameUrl, vy
     const dy = Math.abs(endY - startY);
 
     if (dx < 10 && dy < 10) {
-      window.electronAPI.sendTap(device.id, startX, startY);
+      api.sendTap(device.id, startX, startY);
     } else {
-      window.electronAPI.sendSwipe(device.id, startX, startY, endX, endY, Math.max(duration, 200));
+      api.sendSwipe(device.id, startX, startY, endX, endY, Math.max(duration, 200));
     }
 
     dragStartRef.current = null;
@@ -287,20 +302,20 @@ export const ScreenMirror: React.FC<ScreenMirrorProps> = ({ device, frameUrl, vy
 
       {/* Device Mirror Container */}
       <div className="flex-1 flex items-center justify-center p-4 relative overflow-hidden bg-radial-gradient">
-        {frameUrl ? (
-          <div className="relative max-h-full max-w-full flex items-center justify-center rounded-2xl overflow-hidden shadow-2xl border-4 border-[#2b2b2b] bg-black">
-            <img
-              ref={imgRef}
-              src={frameUrl}
-              alt="Android Screen"
-              draggable={false}
-              onMouseDown={handleMouseDown}
-              onMouseUp={handleMouseUp}
-              onContextMenu={(e) => e.preventDefault()}
-              className="max-h-[calc(100vh-220px)] object-contain cursor-pointer select-none rounded-lg"
-            />
-          </div>
-        ) : (
+        <div
+          className={`relative max-h-full max-w-full flex items-center justify-center rounded-2xl overflow-hidden shadow-2xl border-4 border-[#2b2b2b] bg-black ${
+            hasFrame ? '' : 'hidden'
+          }`}
+        >
+          <canvas
+            ref={canvasRef}
+            onMouseDown={handleMouseDown}
+            onMouseUp={handleMouseUp}
+            onContextMenu={(e) => e.preventDefault()}
+            className="max-w-full max-h-[calc(100vh-220px)] object-contain cursor-pointer select-none rounded-lg"
+          />
+        </div>
+        {!hasFrame && (
           <div className="flex flex-col items-center justify-center text-gray-500 gap-2">
             <div className="w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
             <span className="text-xs text-gray-400">Receiving screen stream...</span>

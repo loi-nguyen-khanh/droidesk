@@ -11,19 +11,19 @@ export interface AdbDevice {
 export interface LogcatEntry {
   id: number;
   date: string;
-  time: string;
   pid: string;
-  tid: string;
   level: 'V' | 'D' | 'I' | 'W' | 'E' | 'F';
   tag: string;
   message: string;
   raw: string;
 }
 
+export type LogFormat = 'text' | 'json';
+
 export interface RecordingOptions {
   recordLaptopMic: boolean;
   autoExportLogcat: boolean;
-  logFormat?: 'text' | 'json';
+  logFormat?: LogFormat;
 }
 
 export interface RecordingResult {
@@ -32,6 +32,19 @@ export interface RecordingResult {
   videoPath?: string;
   logcatPath?: string;
   error?: string;
+}
+
+export interface DriveStatus {
+  isAuthenticated: boolean;
+  hasClientSecret: boolean;
+}
+
+export interface DriveUploadProgress {
+  currentFile: string;
+  bytesUploaded: number;
+  totalBytes: number;
+  percentage: number;
+  status: 'uploading' | 'completed';
 }
 
 export interface VysorNavButton {
